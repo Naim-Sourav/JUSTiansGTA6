@@ -86,6 +86,7 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [contextLost, setContextLost] = useState(false);
+  const [engineError, setEngineError] = useState<string | null>(null);
   const [seatPanelOpen, setSeatPanelOpen] = useState(false);
 
   const pushToast = useCallback((text: string, color = '#ffd000') => {
@@ -103,11 +104,20 @@ export default function App() {
     const preventContext = (e: Event) => e.preventDefault();
     window.addEventListener('contextmenu', preventContext);
 
-    const engine = createBaperRastaEngine(mount, {
-      onHudUpdate: (snapshot) => setHud(snapshot),
-      onToast: pushToast,
-      onContextLost: (lost) => setContextLost(lost),
-    });
+    let engine: BaperRastaEngine;
+    try {
+      engine = createBaperRastaEngine(mount, {
+        onHudUpdate: (snapshot) => setHud(snapshot),
+        onToast: pushToast,
+        onContextLost: (lost) => setContextLost(lost),
+      });
+    } catch (err) {
+      // Without this guard an engine/WebGL crash unmounts the whole React
+      // tree (no error boundary), which shows up as a blank white page.
+      console.error('Game engine failed to start:', err);
+      setEngineError(err instanceof Error ? err.message : String(err));
+      return () => window.removeEventListener('contextmenu', preventContext);
+    }
     engineRef.current = engine;
 
     return () => {
@@ -420,6 +430,19 @@ export default function App() {
             </div>
           ))}
         </div>
+
+        {/* ENGINE START FAILURE FALLBACK (e.g. WebGL unavailable) */}
+        {engineError && (
+          <div className="absolute inset-0 bg-[#0a0c16]/95 flex items-center justify-center p-4 z-30">
+            <div className="bg-[#181e34] border-2 border-[#ff2a4b] rounded-2xl p-5 text-center max-w-sm">
+              <p className="text-lg font-bold text-[#ff9eb0] mb-1">😢 গেম চালু করা গেল না</p>
+              <p className="text-sm text-slate-300">
+                আপনার ব্রাউজারে WebGL সাপোর্ট পাওয়া যায়নি। হার্ডওয়্যার অ্যাকসেলারেশন চালু করে পেজ রিলোড করুন।
+              </p>
+              <p className="text-xs text-slate-500 mt-2 break-all">{engineError}</p>
+            </div>
+          </div>
+        )}
 
         {/* WEBGL CONTEXT LOST FALLBACK */}
         {contextLost && (
