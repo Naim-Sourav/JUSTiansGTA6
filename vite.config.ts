@@ -6,6 +6,9 @@ import {defineConfig, type UserConfig} from 'vite';
 
 export default defineConfig((): UserConfig => {
   return {
+    // Relative base so the production build works from the GitHub Pages
+    // project-site subpath (/JUSTiansGTA6/) as well as from any other root.
+    base: './',
     plugins: [
       react(),
       tailwindcss(),
