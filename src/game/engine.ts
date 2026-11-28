@@ -15,13 +15,15 @@ import {
   buildPedestrianMesh,
   buildPlayerAvatar,
   buildPlayerRickshaw,
+  buildRoadsideTree,
   buildTruck,
+  buildUtilityPole,
   resetVehicleDamage,
   ROAD_HALF_W,
 } from './models';
 import {
-  createBrickFootpathTexture,
   createPatchedAsphaltTexture,
+  createSandyShoulderTexture,
   createShopSignTexture,
   setTextureAnisotropy,
 } from './textures';
@@ -45,7 +47,7 @@ import type {
 } from './types';
 
 // Pre-allocated colors for zero-GC day/night & weather transitions
-const _skyDay = new THREE.Color(0xcfd6dc);
+const _skyDay = new THREE.Color(0x8ab6e8);
 const _skyDusk = new THREE.Color(0xe58d67);
 const _skyNight = new THREE.Color(0x0c1324);
 const _skyDawn = new THREE.Color(0x9ab8d4);
@@ -54,14 +56,17 @@ const _skyStormNight = new THREE.Color(0x090f1c);
 const _skyMix = new THREE.Color();
 const _stormTint = new THREE.Color();
 
+const _cloudWhite = new THREE.Color(0xfdfdfd);
+const _cloudTint = new THREE.Color();
+
 const _sunDay = new THREE.Color(0xfff7e6);
 const _sunDusk = new THREE.Color(0xff9c5b);
 const _sunNight = new THREE.Color(0x7aa2d8);
 const _sunMix = new THREE.Color();
 
-const _hemiSkyDay = new THREE.Color(0xdbeafe);
+const _hemiSkyDay = new THREE.Color(0xb2d4f5);
 const _hemiSkyNight = new THREE.Color(0x283a5e);
-const _hemiGroundDay = new THREE.Color(0x4b5563);
+const _hemiGroundDay = new THREE.Color(0x8a7c5e);
 const _hemiGroundNight = new THREE.Color(0x161b26);
 const _hemiSkyMix = new THREE.Color();
 const _hemiGroundMix = new THREE.Color();
@@ -219,8 +224,8 @@ export function createBaperRastaEngine(
 
   const isSoftwareGl = detectSoftwareWebGL();
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xcfd6dc);
-  scene.fog = new THREE.FogExp2(0xcfd6dc, 0.0085);
+  scene.background = new THREE.Color(0x8ab6e8);
+  scene.fog = new THREE.FogExp2(0x8ab6e8, 0.0085);
 
   const initW = mountEl.clientWidth || window.innerWidth;
   const initH = mountEl.clientHeight || window.innerHeight;
@@ -259,6 +264,7 @@ export function createBaperRastaEngine(
   let brickFootpathTex: THREE.CanvasTexture | null = null;
   let roadMeshMat: THREE.MeshLambertMaterial | null = null;
   let lampMat: THREE.MeshBasicMaterial | null = null;
+  let cloudMat: THREE.MeshBasicMaterial | null = null;
   let roadLinesGroup = new THREE.Group();
   const medianBlocks: THREE.Mesh[] = [];
   const streetPoles: THREE.Group[] = [];
@@ -294,9 +300,10 @@ export function createBaperRastaEngine(
   const SHIRT_COLS = [0x2563eb, 0xdc2626, 0x16a34a, 0xd97706, 0x7c3aed, 0x0f766e];
 
   function buildEnvironment(): void {
+    // Sandy dirt ground like the real Jessore road surroundings
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(460, 460),
-      new THREE.MeshLambertMaterial({ color: 0x4b6e42 })
+      new THREE.MeshLambertMaterial({ color: 0xc7b083 })
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.05;
@@ -309,7 +316,8 @@ export function createBaperRastaEngine(
     roadMesh.position.y = 0.01;
     scene.add(roadMesh);
 
-    brickFootpathTex = createBrickFootpathTexture();
+    // Sandy shoulders on both sides (the real road has dirt/sand edges)
+    brickFootpathTex = createSandyShoulderTexture();
     const footpathMat = new THREE.MeshLambertMaterial({ map: brickFootpathTex });
     [-1, 1].forEach((side) => {
       const fp = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.24, 420), footpathMat);
@@ -318,7 +326,7 @@ export function createBaperRastaEngine(
     });
 
     roadLinesGroup = new THREE.Group();
-    const dashMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xd8d4c8, transparent: true, opacity: 0.55 });
     for (let z = -200; z <= 200; z += 8) {
       const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 3.6), dashMat);
       dash.rotation.x = -Math.PI / 2;
@@ -327,8 +335,9 @@ export function createBaperRastaEngine(
     }
     scene.add(roadLinesGroup);
 
-    const curbYellow = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
-    const curbBlack = new THREE.MeshLambertMaterial({ color: 0x18181b });
+    // Weathered concrete kerb (the photo road has plain unpainted edges)
+    const curbYellow = new THREE.MeshLambertMaterial({ color: 0xa79b83 });
+    const curbBlack = new THREE.MeshLambertMaterial({ color: 0x93886f });
     for (let i = 0; i < 64; i++) {
       const z = -226 + i * 4;
       const mat = i % 2 === 0 ? curbYellow : curbBlack;
@@ -338,6 +347,63 @@ export function createBaperRastaEngine(
         scene.add(curb);
         medianBlocks.push(curb);
       });
+    }
+
+    // Big leafy trees lining both sides — the photo's tree-canopied road
+    const roadsideTrees: Array<{ grp: THREE.Group; side: number }> = [];
+    for (let i = 0; i < 18; i++) {
+      const z = -214 + i * 24 + ((i * 7) % 9);
+      [-1, 1].forEach((side, sIdx) => {
+        const tree = buildRoadsideTree(i * 2 + sIdx);
+        const jitter = ((i * 13 + sIdx * 5) % 7) * 0.55;
+        tree.position.set(side * (ROAD_HALF_W + 3.9 + jitter), 0.24, z + sIdx * 11);
+        tree.rotation.y = ((i * 31 + sIdx * 17) % 360) * (Math.PI / 180);
+        tree.scale.setScalar(1.15 + ((i + sIdx) % 3) * 0.13);
+        scene.add(tree);
+        roadsideTrees.push({ grp: tree, side });
+      });
+    }
+
+    // Concrete electric utility poles with wire bundles along both sides
+    const wireMat = new THREE.MeshBasicMaterial({ color: 0x27272a });
+    const leftPoles: THREE.Vector3[] = [];
+    const rightPoles: THREE.Vector3[] = [];
+    for (let i = 0; i < 11; i++) {
+      const z = -216 + i * 36;
+      [-1, 1].forEach((side) => {
+        const pole = buildUtilityPole();
+        const px = side * (ROAD_HALF_W + 3.4);
+        pole.position.set(px, 0.24, z);
+        scene.add(pole);
+        (side === -1 ? leftPoles : rightPoles).push(new THREE.Vector3(px, 0, z));
+      });
+    }
+    const addWire = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
+      const a = new THREE.Vector3(ax, ay, az);
+      const dir = new THREE.Vector3().subVectors(new THREE.Vector3(bx, by, bz), a);
+      const len = dir.length();
+      if (len < 0.01) return;
+      const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, len, 5), wireMat);
+      wire.position.copy(a).addScaledVector(dir, 0.5);
+      wire.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      scene.add(wire);
+    };
+    [leftPoles, rightPoles].forEach((piers) => {
+      const side = piers === leftPoles ? -1 : 1;
+      for (let i = 0; i < piers.length - 1; i++) {
+        const a = piers[i];
+        const b = piers[i + 1];
+        addWire(a.x, 8.05, a.z, b.x, 8.05, b.z);
+        addWire(a.x, 7.3, a.z, b.x, 7.3, b.z);
+        addWire(a.x + side * 0.75, 8.05, a.z, b.x + side * 0.75, 8.05, b.z);
+      }
+    });
+    // Wires spanning across the road (as in the photo)
+    for (let i = 1; i < leftPoles.length; i += 3) {
+      const l = leftPoles[i];
+      const r = rightPoles[i];
+      addWire(l.x, 7.95, l.z, r.x, 7.7, r.z);
+      addWire(l.x, 7.55, l.z, r.x, 7.35, r.z);
     }
 
     const poleMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
@@ -382,7 +448,8 @@ export function createBaperRastaEngine(
       ['বিসমিল্লাহ হোটেল', '#7e22ce'],
       ['চুড়ামনকাটি স্টোর', '#0f766e'],
     ];
-    const wallPalette = [0xe2e8f0, 0xfde68a, 0xfecaca, 0xbfdbfe, 0xd9f99d, 0xf3e8ff];
+    const wallPalette = [0xf2e2c0, 0xfcd34d, 0xfca5a5, 0x93c5fd, 0xa7f3d0, 0xd8b4fe];
+    const awningPalette = [0xb91c1c, 0x15803d, 0x1d4ed8, 0xb45309, 0x7e22ce];
     for (let i = 0; i < 14; i++) {
       const z = -208 + i * 17;
       [-1, 1].forEach((side, sIdx) => {
@@ -397,6 +464,14 @@ export function createBaperRastaEngine(
         wall.position.y = h / 2;
         bGrp.add(wall);
 
+        // Tin/terracotta roof slab like the roadside shops in the photo
+        const roof = new THREE.Mesh(
+          new THREE.BoxGeometry(w + 0.55, 0.3, d + 0.55),
+          new THREE.MeshLambertMaterial({ color: (i + sIdx) % 2 === 0 ? 0x8d6f52 : 0xa14a34 })
+        );
+        roof.position.y = h + 0.15;
+        bGrp.add(roof);
+
         const [signText, signBg] = shopSigns[(i + sIdx * 3) % shopSigns.length];
         const sign = new THREE.Mesh(
           new THREE.PlaneGeometry(5.6, 1.35),
@@ -405,6 +480,15 @@ export function createBaperRastaEngine(
         sign.position.set(-side * (w / 2 + 0.06), 3.1, 0);
         sign.rotation.y = side === 1 ? -Math.PI / 2 : Math.PI / 2;
         bGrp.add(sign);
+
+        // Sloped shop awning over the sign
+        const awning = new THREE.Mesh(
+          new THREE.BoxGeometry(2.9, 0.1, 1.7),
+          new THREE.MeshLambertMaterial({ color: awningPalette[(i * 2 + sIdx) % awningPalette.length] })
+        );
+        awning.position.set(-side * (w / 2 + 0.82), 2.28, 0);
+        awning.rotation.z = side * -0.24;
+        bGrp.add(awning);
 
         bGrp.position.set(side * (ROAD_HALF_W + 8.6), 0.24, z);
         bGrp.userData.side = side;
@@ -420,6 +504,31 @@ export function createBaperRastaEngine(
         b.visible = relLx < -136 || relLx > 78;
       }
     });
+    roadsideTrees.forEach((t) => {
+      if (justCampusGroup && t.side === 1) {
+        const relLx = t.grp.position.z - justCampusGroup.position.z;
+        t.grp.visible = relLx < -136 || relLx > 78;
+      }
+    });
+
+    // Big white cumulus clouds floating in the blue sky
+    cloudMat = new THREE.MeshBasicMaterial({ color: 0xfdfdfd, fog: false });
+    for (let i = 0; i < 15; i++) {
+      const grp = new THREE.Group();
+      for (let p = 0; p < 4; p++) {
+        const r = 8 + ((i * 3 + p * 5) % 6);
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 7, 5), cloudMat);
+        puff.position.set(
+          p * 8 - 12 + ((i + p) % 3),
+          ((i * 7 + p * 3) % 4) * 1.4,
+          ((i * 5 + p * 7) % 5) - 2
+        );
+        puff.scale.y = 0.38;
+        grp.add(puff);
+      }
+      grp.position.set(((i * 47) % 220) - 110, 30 + ((i * 13) % 16), ((i * 71) % 430) - 215);
+      scene.add(grp);
+    }
   }
 
   function createDrivableVehicles(): void {
@@ -2348,10 +2457,16 @@ export function createBaperRastaEngine(
     if (scene.fog instanceof THREE.FogExp2) {
       scene.fog.color.copy(_skyMix);
       scene.fog.density =
-        0.0082 +
+        0.0058 +
         nightFactor * 0.0062 +
         state.rainIntensity * 0.0175 +
         (state.loadSheddingTimer > 0 ? 0.0048 : 0);
+    }
+
+    // Clouds: bright white by day, grey in storms, dark at night
+    if (cloudMat) {
+      _cloudTint.copy(_cloudWhite).lerp(_skyMix, 0.2 + state.rainIntensity * 0.5 + nightFactor * 0.55);
+      cloudMat.color.copy(_cloudTint);
     }
 
     // Sun/Moon directional & hemisphere lighting

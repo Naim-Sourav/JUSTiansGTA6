@@ -30,32 +30,75 @@ export function createPatchedAsphaltTexture(): THREE.CanvasTexture {
   c.height = 512;
   const ctx = c.getContext('2d')!;
 
-  ctx.fillStyle = '#5c636a';
+  // Worn, sun-bleached mid-gray asphalt (like the real Jessore road)
+  ctx.fillStyle = '#7d8286';
   ctx.fillRect(0, 0, 512, 512);
 
   // Subtle longitudinal tire wear tracks along the 2 lanes
-  ctx.fillStyle = 'rgba(42, 46, 52, 0.22)';
+  ctx.fillStyle = 'rgba(70, 74, 79, 0.20)';
   ctx.fillRect(88, 0, 96, 512);
   ctx.fillRect(328, 0, 96, 512);
 
   // Subtle gravel grain
   for (let i = 0; i < 2400; i++) {
-    const v = 78 + Math.floor(Math.random() * 30);
-    ctx.fillStyle = `rgb(${v},${v + 3},${v + 6})`;
+    const v = 104 + Math.floor(Math.random() * 34);
+    ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
     ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
   }
 
   // Distinct large tar repair patches (prevents stroboscopic aliasing at high speed)
   for (let p = 0; p < 7; p++) {
-    ctx.fillStyle = p % 2 === 0 ? 'rgba(38, 42, 48, 0.52)' : 'rgba(68, 74, 80, 0.45)';
+    ctx.fillStyle = p % 2 === 0 ? 'rgba(74, 78, 83, 0.42)' : 'rgba(122, 126, 129, 0.38)';
     ctx.fillRect(35 + ((p * 67) % 360), (p * 73) % 420, 68 + (p % 3) * 28, 48 + (p % 2) * 36);
   }
 
+  // Sandy dust blown over the edges from the shoulders
+  for (let i = 0; i < 260; i++) {
+    const edge = Math.random() > 0.5;
+    const x = edge ? Math.random() * 70 : 442 + Math.random() * 70;
+    ctx.fillStyle = 'rgba(196, 176, 132, 0.16)';
+    ctx.fillRect(x, Math.random() * 512, 5 + Math.random() * 14, 4 + Math.random() * 10);
+  }
+
   // Transverse road expansion seam for unmistakable forward motion cue
-  ctx.fillStyle = 'rgba(26, 28, 32, 0.55)';
+  ctx.fillStyle = 'rgba(56, 58, 62, 0.5)';
   ctx.fillRect(0, 250, 512, 6);
 
   return finalizeColorTexture(c, 1, 10);
+}
+
+export function createSandyShoulderTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  // Dry sandy dirt shoulder (the real road's edge)
+  ctx.fillStyle = '#c4ad81';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Sand grain
+  for (let i = 0; i < 1700; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(158, 137, 97, 0.5)' : 'rgba(232, 216, 181, 0.55)';
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+
+  // Scattered pebbles
+  for (let i = 0; i < 44; i++) {
+    ctx.fillStyle = ['#a58f68', '#8f7c5a', '#b6a37d'][i % 3];
+    ctx.beginPath();
+    ctx.arc(Math.random() * 256, Math.random() * 256, 1.6 + Math.random() * 3.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Faint tire ruts and darker dirt streaks
+  ctx.fillStyle = 'rgba(122, 104, 73, 0.16)';
+  ctx.fillRect(58, 0, 32, 256);
+  ctx.fillRect(172, 0, 24, 256);
+  ctx.fillStyle = 'rgba(104, 88, 62, 0.10)';
+  ctx.fillRect(112, 0, 18, 256);
+
+  return finalizeColorTexture(c, 1, 6);
 }
 
 export function createBrickFootpathTexture(): THREE.CanvasTexture {

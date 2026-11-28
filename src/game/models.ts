@@ -578,6 +578,87 @@ export function buildJustUniversityGate(scene: THREE.Scene): THREE.Group {
   return grp;
 }
 
+// Shared materials for roadside scenery (many instances)
+const TREE_TRUNK_MAT = new THREE.MeshLambertMaterial({ color: 0x6b4f35 });
+const TREE_BRANCH_MAT = new THREE.MeshLambertMaterial({ color: 0x5d442e });
+const TREE_GREENS = [
+  new THREE.MeshLambertMaterial({ color: 0x2f7a34 }),
+  new THREE.MeshLambertMaterial({ color: 0x3c8f3f }),
+  new THREE.MeshLambertMaterial({ color: 0x276b2d }),
+];
+const POLE_CONCRETE_MAT = new THREE.MeshLambertMaterial({ color: 0x9aa0a6 });
+const POLE_DARK_MAT = new THREE.MeshLambertMaterial({ color: 0x4b5563 });
+
+/**
+ * Big leafy roadside tree like the Jessore-Churamonkati road photo:
+ * thick trunk, low branches and a wide canopy that overhangs the road.
+ */
+export function buildRoadsideTree(seed = 0): THREE.Group {
+  const g = new THREE.Group();
+  const trunkH = 4.4 + (seed % 3) * 1.1;
+
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.42, trunkH, 7), TREE_TRUNK_MAT);
+  trunk.position.y = trunkH / 2;
+  g.add(trunk);
+
+  // Two slanted branches under the canopy
+  for (let b = 0; b < 2; b++) {
+    const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 2.4, 5), TREE_BRANCH_MAT);
+    const dir = b === 0 ? 1 : -1;
+    branch.position.set(dir * 0.85, trunkH - 0.55, ((seed + b) % 3) - 1);
+    branch.rotation.z = -dir * 0.85;
+    g.add(branch);
+  }
+
+  // Overlapping canopy blobs — wide, slightly flattened, overhanging sideways
+  const canopyY = trunkH + 0.7;
+  const blobs: Array<[number, number, number, number]> = [
+    [0, canopyY, 0, 3.5],
+    [2.3, canopyY - 0.8, 0.8, 2.6],
+    [-2.2, canopyY - 0.6, -0.7, 2.7],
+    [0.8, canopyY + 1.5, -1.2, 2.4],
+    [-1.2, canopyY + 1.3, 1.3, 2.3],
+    [0.3, canopyY - 1.3, 1.7, 2.3],
+    [-0.4, canopyY - 1.1, -1.9, 2.2],
+  ];
+  blobs.forEach(([x, y, z, r], i) => {
+    const s = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), TREE_GREENS[(i + seed) % TREE_GREENS.length]);
+    s.position.set(x, y, z);
+    s.scale.y = 0.76;
+    g.add(s);
+  });
+
+  return g;
+}
+
+/**
+ * Concrete electric utility pole with crossarms & insulators
+ * (the kind carrying wire bundles along the road).
+ */
+export function buildUtilityPole(): THREE.Group {
+  const g = new THREE.Group();
+
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.21, 8.6, 8), POLE_CONCRETE_MAT);
+  post.position.y = 4.3;
+  g.add(post);
+
+  [7.6, 6.85].forEach((y, idx) => {
+    const arm = new THREE.Mesh(
+      new THREE.BoxGeometry(idx === 0 ? 2.5 : 1.9, 0.13, 0.13),
+      POLE_CONCRETE_MAT
+    );
+    arm.position.y = y;
+    g.add(arm);
+    [-1, 1].forEach((s) => {
+      const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.2, 6), POLE_DARK_MAT);
+      ins.position.set(s * (idx === 0 ? 1.1 : 0.82), y + 0.15, 0);
+      g.add(ins);
+    });
+  });
+
+  return g;
+}
+
 export interface AvatarLimbs {
   leftArm: THREE.Mesh;
   rightArm: THREE.Mesh;
