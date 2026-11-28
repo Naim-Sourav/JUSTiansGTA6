@@ -1,0 +1,6 @@
+{
+  "name": "বাপের রাস্তা: যশোর (যবিপ্রবি) | দেশি টেসলা 3D",
+  "description": "যশোর-চুড়ামনকাটি রোড ও যবিপ্রবি গেটের সামনে দেশি টেসলা ও বাস চালানোর 3D আর্কেড গেম।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
