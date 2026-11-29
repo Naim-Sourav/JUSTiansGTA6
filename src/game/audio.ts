@@ -7,6 +7,8 @@ class SoundEngine {
   private horn: Tone.Synth | null = null;
   private smash: Tone.NoiseSynth | null = null;
   private glassNoise: Tone.NoiseSynth | null = null;
+  private skidFilter: Tone.Filter | null = null;
+  private skidSynth: Tone.NoiseSynth | null = null;
   private chime: Tone.PolySynth | null = null;
   private buzz: Tone.MembraneSynth | null = null;
   private engineOsc: Tone.Oscillator | null = null;
@@ -15,6 +17,8 @@ class SoundEngine {
   private rainNoise: Tone.Noise | null = null;
   private rainFilter: Tone.Filter | null = null;
   private rainGain: Tone.Gain | null = null;
+  private lastTrafficHornAt = 0;
+  private lastSkidAt = 0;
 
   public async init(): Promise<void> {
     if (this.ready) return;
@@ -37,6 +41,14 @@ class SoundEngine {
         envelope: { attack: 0.002, decay: 0.14, sustain: 0 },
       }).toDestination();
       this.glassNoise.volume.value = -11;
+
+      this.skidFilter = new Tone.Filter(1650, 'bandpass').toDestination();
+      this.skidFilter.Q.value = 3.2;
+      this.skidSynth = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.015, decay: 0.19, sustain: 0.04, release: 0.08 },
+      }).connect(this.skidFilter);
+      this.skidSynth.volume.value = -16;
 
       this.chime = new Tone.PolySynth(Tone.Synth, {
         oscillator: { type: 'triangle' },
@@ -62,7 +74,12 @@ class SoundEngine {
     }
   }
 
-  public updateEngine(absSpeed: number, vehicle: DrivableVehicle | null, active: boolean): void {
+  public updateEngine(
+    absSpeed: number,
+    vehicle: DrivableVehicle | null,
+    active: boolean,
+    rpmNorm?: number
+  ): void {
     if (!this.ready || !this.engineOsc || !this.engineGain || !this.engineFilter) return;
     try {
       if (!this.enabled || !active || !vehicle) {
@@ -82,7 +99,11 @@ class SoundEngine {
         this.engineOsc.type = targetType;
       }
 
-      const normSpd = Math.min(1.4, absSpeed / (vehicle.maxSpeed || 24));
+      const speedRatio = Math.min(1.35, absSpeed / (vehicle.maxSpeed || 24));
+      const normSpd =
+        typeof rpmNorm === 'number'
+          ? Math.min(1.35, speedRatio * 0.35 + rpmNorm * 0.85)
+          : speedRatio;
       let baseFreq = 85;
       let freqSpan = 140;
       let cutoffBase = 240;
@@ -140,6 +161,15 @@ class SoundEngine {
     }
   }
 
+  public playGearShift(isHeavy: boolean): void {
+    if (!this.enabled || !this.ready || !this.buzz) return;
+    try {
+      this.buzz.triggerAttackRelease(isHeavy ? 'E1' : 'A1', '64n');
+    } catch {
+      // ignore
+    }
+  }
+
   public playCurbThud(): void {
     if (!this.enabled || !this.ready || !this.buzz) return;
     try {
@@ -183,6 +213,51 @@ class SoundEngine {
     }
   }
 
+  public playTrafficHorn(kind: 'truck' | 'bus' | 'car' | 'cng' | 'moto' | 'vip'): void {
+    if (!this.enabled || !this.ready || !this.horn || !this.chime) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastTrafficHornAt < 340) return;
+    this.lastTrafficHornAt = nowMs;
+    try {
+      const now = Tone.now();
+      if (kind === 'truck') {
+        this.horn.triggerAttackRelease('F2', '8n', now);
+        this.horn.triggerAttackRelease('G#2', '8n', now + 0.14);
+      } else if (kind === 'bus') {
+        this.horn.triggerAttackRelease('A2', '16n', now);
+        this.horn.triggerAttackRelease('C#3', '8n', now + 0.09);
+      } else if (kind === 'vip') {
+        this.chime.triggerAttackRelease('A4', '32n', now);
+        this.chime.triggerAttackRelease('D5', '16n', now + 0.08);
+      } else if (kind === 'car') {
+        this.chime.triggerAttackRelease('E4', '32n', now);
+        this.chime.triggerAttackRelease('G#4', '32n', now + 0.07);
+      } else {
+        // cng or moto sharp double beep
+        this.chime.triggerAttackRelease('B4', '64n', now);
+        this.chime.triggerAttackRelease('B4', '64n', now + 0.07);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  public playSkid(intensity = 0.8): void {
+    if (!this.enabled || !this.ready || !this.skidSynth || !this.skidFilter) return;
+    const nowMs = performance.now();
+    const cooldownMs = intensity > 0.6 ? 210 : 380;
+    if (nowMs - this.lastSkidAt < cooldownMs) return;
+    this.lastSkidAt = nowMs;
+    try {
+      const clamped = Math.max(0.25, Math.min(1, intensity));
+      this.skidFilter.frequency.rampTo(1350 + clamped * 680, 0.04);
+      this.skidSynth.volume.value = -22 + clamped * 8;
+      this.skidSynth.triggerAttackRelease('16n');
+    } catch {
+      // ignore
+    }
+  }
+
   public playCharge(): void {
     if (!this.enabled || !this.ready || !this.chime) return;
     try {
@@ -199,6 +274,28 @@ class SoundEngine {
       this.chime.triggerAttackRelease('C5', '16n', now);
       this.chime.triggerAttackRelease('E5', '16n', now + 0.08);
       this.chime.triggerAttackRelease('G5', '8n', now + 0.16);
+    } catch {
+      // ignore
+    }
+  }
+
+  public playDoor(isBus: boolean, opening: boolean): void {
+    if (!this.enabled || !this.ready) return;
+    try {
+      const now = Tone.now();
+      if (isBus) {
+        // Pneumatic air release hiss + mechanical latch click
+        if (this.skidFilter && this.skidSynth) {
+          this.skidFilter.frequency.rampTo(opening ? 2200 : 1450, 0.03);
+          this.skidSynth.volume.value = -19;
+          this.skidSynth.triggerAttackRelease('16n', now);
+        }
+        this.buzz?.triggerAttackRelease(opening ? 'C2' : 'A1', '32n', now + 0.05);
+      } else {
+        // Heavy truck door latch + solid steel thump
+        this.buzz?.triggerAttackRelease(opening ? 'D2' : 'G1', '16n', now);
+        this.glassNoise?.triggerAttackRelease('64n', now + (opening ? 0.01 : 0.04));
+      }
     } catch {
       // ignore
     }
@@ -256,6 +353,8 @@ class SoundEngine {
       this.horn?.dispose();
       this.smash?.dispose();
       this.glassNoise?.dispose();
+      this.skidSynth?.dispose();
+      this.skidFilter?.dispose();
       this.chime?.dispose();
       this.buzz?.dispose();
     } catch {

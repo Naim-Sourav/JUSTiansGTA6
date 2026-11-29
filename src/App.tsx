@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createBaperRastaEngine, type BaperRastaEngine } from './game/engine';
-import type { HudSnapshot, KeyControlName, SeatOffset, ToastMessage } from './game/types';
+import type {
+  AnalogControls,
+  HudSnapshot,
+  SeatOffset,
+  ToastMessage,
+} from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
   mode: 'MENU',
@@ -14,6 +19,7 @@ const INITIAL_HUD: HudSnapshot = {
   isReverse: false,
   inVehicle: true,
   activeVehicleName: 'দেশি টেসলা',
+  activeVehicleKind: 'rickshaw',
   nearbyVehicleName: null,
   guidanceText: null,
   camMode: 0,
@@ -25,56 +31,412 @@ const INITIAL_HUD: HudSnapshot = {
   weatherLabel: 'পরিষ্কার',
   visibilityPct: 100,
   seatOffset: { x: 0, y: 0, z: 0 },
+  seats: [],
+  activeSeatIndex: 0,
+  autoDriverEnabled: false,
+  doorOpen: false,
+  hasDoor: false,
+  gear: 0,
+  rpm: 0,
 };
 
 const CAM_LABELS = ['🎥 মাঝে', '🎥 দূরে', '🚘 ককপিট'] as const;
 
-interface HoldButtonProps {
-  controlKey: KeyControlName;
-  onHoldChange: (key: KeyControlName, pressed: boolean) => void;
-  className: string;
-  children: React.ReactNode;
+interface SteeringTouchPadProps {
+  onSteerChange: (steer: number) => void;
 }
 
-function HoldButton({ controlKey, onHoldChange, className, children }: HoldButtonProps) {
-  const pointersRef = useRef<Set<number>>(new Set());
-  const [pressed, setPressed] = useState(false);
+function SteeringTouchPad({ onSteerChange }: SteeringTouchPadProps) {
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const pointersRef = useRef<Map<number, number>>(new Map());
+  const [steerVal, setSteerVal] = useState(0);
 
-  const syncPressed = useCallback(() => {
-    const isPressed = pointersRef.current.size > 0;
-    setPressed(isPressed);
-    onHoldChange(controlKey, isPressed);
-  }, [controlKey, onHoldChange]);
+  const syncSteer = useCallback(() => {
+    let sum = 0;
+    let count = 0;
+    pointersRef.current.forEach((v) => {
+      sum += v;
+      count++;
+    });
+    const next = count > 0 ? Math.max(-1, Math.min(1, sum)) : 0;
+    setSteerVal(next);
+    onSteerChange(next);
+  }, [onSteerChange]);
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const computeSteerFromX = useCallback((clientX: number): number => {
+    const el = padRef.current;
+    if (!el) return 0;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    const rel = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    if (rel <= 0.41) return 1;
+    if (rel >= 0.59) return -1;
+    if (rel < 0.48) return (0.48 - rel) / 0.07;
+    if (rel > 0.52) return -(rel - 0.52) / 0.07;
+    return 0;
+  }, []);
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (!pointersRef.current.has(e.pointerId)) return;
+      pointersRef.current.set(e.pointerId, computeSteerFromX(e.clientX));
+      syncSteer();
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!pointersRef.current.has(e.pointerId)) return;
+      pointersRef.current.delete(e.pointerId);
+      syncSteer();
+    };
+    const onBlur = () => {
+      if (pointersRef.current.size === 0) return;
+      pointersRef.current.clear();
+      syncSteer();
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onUp, { passive: true });
+    window.addEventListener('pointercancel', onUp, { passive: true });
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('blur', onBlur);
+      pointersRef.current.clear();
+    };
+  }, [computeSteerFromX, syncSteer]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
-    pointersRef.current.add(e.pointerId);
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
-    syncPressed();
+    e.stopPropagation();
+    pointersRef.current.set(e.pointerId, computeSteerFromX(e.clientX));
+    syncSteer();
   };
 
-  const handlePointerEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
-    e.preventDefault();
-    pointersRef.current.delete(e.pointerId);
-    syncPressed();
-  };
+  const leftActive = steerVal > 0.08;
+  const rightActive = steerVal < -0.08;
+  const indicatorPct = 50 - steerVal * 38;
 
   return (
-    <button
-      type="button"
-      className={`ctrl-btn-base ${pressed ? 'pressed' : ''} ${className}`}
+    <div
+      ref={padRef}
       onContextMenu={(e) => e.preventDefault()}
       onPointerDown={handlePointerDown}
-      onPointerUp={handlePointerEnd}
-      onPointerCancel={handlePointerEnd}
-      onLostPointerCapture={handlePointerEnd}
+      aria-label="স্টিয়ারিং টাচপ্যাড"
+      className="w-[170px] sm:w-[208px] bg-[#0e1118]/86 border border-white/15 rounded-2xl p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.55)] touch-none cursor-pointer"
     >
-      {children}
-    </button>
+      {/* Subtle machined steering alignment bar */}
+      <div className="relative h-1 bg-white/10 rounded-full mb-1.5 overflow-hidden pointer-events-none">
+        <div
+          className="absolute top-0 bottom-0 w-7 -ml-3.5 rounded-full transition-[left,background-color] duration-75"
+          style={{
+            left: `${indicatorPct}%`,
+            backgroundColor: steerVal !== 0 ? '#e2c275' : 'rgba(255,255,255,0.28)',
+          }}
+        />
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 h-[74px] sm:h-[84px] pointer-events-none">
+        <div
+          className={`rounded-xl border flex flex-col items-center justify-center transition-[transform,background-color,border-color] duration-75 ${
+            leftActive
+              ? 'bg-[#252a36]/95 border-[#e2c275]/85 text-[#fafaf9] translate-y-[2px]'
+              : 'bg-[#161922]/92 border-white/12 text-[#cfd5e2]'
+          }`}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="w-6 h-6 sm:w-7 sm:h-7"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+          <span className="text-[0.68rem] sm:text-[0.74rem] font-medium tracking-wide mt-0.5 opacity-90">
+            বামে
+          </span>
+        </div>
+
+        <div
+          className={`rounded-xl border flex flex-col items-center justify-center transition-[transform,background-color,border-color] duration-75 ${
+            rightActive
+              ? 'bg-[#252a36]/95 border-[#e2c275]/85 text-[#fafaf9] translate-y-[2px]'
+              : 'bg-[#161922]/92 border-white/12 text-[#cfd5e2]'
+          }`}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="w-6 h-6 sm:w-7 sm:h-7"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <polyline points="9 18 15 12 9 6" />
+          </svg>
+          <span className="text-[0.68rem] sm:text-[0.74rem] font-medium tracking-wide mt-0.5 opacity-90">
+            ডানে
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface RacingPedalsProps {
+  onAnalogChange: (patch: Partial<AnalogControls>) => void;
+  speedKmh: number;
+  isReverse: boolean;
+  gear: number;
+  rpm: number;
+}
+
+function RacingPedals({ onAnalogChange, speedKmh, isReverse, gear, rpm }: RacingPedalsProps) {
+  const gasRef = useRef<HTMLDivElement | null>(null);
+  const gasPointersRef = useRef<Map<number, boolean>>(new Map()); // pointerId -> inTopBoostZone
+  const brakePointersRef = useRef<Set<number>>(new Set());
+  const boostBtnPointersRef = useRef<Set<number>>(new Set());
+
+  const [brakePressed, setBrakePressed] = useState(false);
+  const [gasPressed, setGasPressed] = useState(false);
+  const [boostActive, setBoostActive] = useState(false);
+
+  const syncPedals = useCallback(() => {
+    const gasDown = gasPointersRef.current.size > 0;
+    const brakeDown = brakePointersRef.current.size > 0;
+    let topZoneBoost = false;
+    gasPointersRef.current.forEach((inBoost) => {
+      if (inBoost) topZoneBoost = true;
+    });
+    const boostOn = topZoneBoost || boostBtnPointersRef.current.size > 0;
+
+    setGasPressed(gasDown);
+    setBrakePressed(brakeDown);
+    setBoostActive(boostOn);
+
+    onAnalogChange({
+      gas: gasDown ? 1 : 0,
+      brake: brakeDown ? 1 : 0,
+      boost: boostOn,
+    });
+  }, [onAnalogChange]);
+
+  const isPointInGasBoostZone = useCallback((clientY: number): boolean => {
+    const el = gasRef.current;
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.height <= 0) return false;
+    const relY = (clientY - rect.top) / rect.height;
+    return relY <= 0.25;
+  }, []);
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (gasPointersRef.current.has(e.pointerId)) {
+        gasPointersRef.current.set(e.pointerId, isPointInGasBoostZone(e.clientY));
+        syncPedals();
+      }
+    };
+    const onUp = (e: PointerEvent) => {
+      let changed = false;
+      if (gasPointersRef.current.delete(e.pointerId)) changed = true;
+      if (brakePointersRef.current.delete(e.pointerId)) changed = true;
+      if (boostBtnPointersRef.current.delete(e.pointerId)) changed = true;
+      if (changed) syncPedals();
+    };
+    const onBlur = () => {
+      if (
+        gasPointersRef.current.size === 0 &&
+        brakePointersRef.current.size === 0 &&
+        boostBtnPointersRef.current.size === 0
+      ) {
+        return;
+      }
+      gasPointersRef.current.clear();
+      brakePointersRef.current.clear();
+      boostBtnPointersRef.current.clear();
+      syncPedals();
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onUp, { passive: true });
+    window.addEventListener('pointercancel', onUp, { passive: true });
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('blur', onBlur);
+      gasPointersRef.current.clear();
+      brakePointersRef.current.clear();
+      boostBtnPointersRef.current.clear();
+    };
+  }, [isPointInGasBoostZone, syncPedals]);
+
+  const handleGasDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    gasPointersRef.current.set(e.pointerId, isPointInGasBoostZone(e.clientY));
+    syncPedals();
+  };
+
+  const handleBrakeDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    brakePointersRef.current.add(e.pointerId);
+    syncPedals();
+  };
+
+  const handleBoostBtnDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    boostBtnPointersRef.current.add(e.pointerId);
+    syncPedals();
+  };
+
+  const gearText = isReverse || gear === -1 ? 'R' : gear <= 0 ? 'N' : String(gear);
+  const rpmPct = Math.round(Math.max(0, Math.min(1, rpm)) * 100);
+
+  return (
+    <div className="flex flex-col items-end gap-2 touch-none">
+      {/* Classic Automotive Instrument Cluster: Auto Gear + Speed + RPM Bar */}
+      <div className="bg-[#0e1118]/88 border border-white/15 rounded-xl px-3 py-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.5)] pointer-events-none min-w-[144px]">
+        <div className="flex items-baseline justify-between gap-3">
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-[0.58rem] font-semibold tracking-wider text-slate-400">AUTO</span>
+            <span
+              className={`text-[1.05rem] font-bold tabular-nums leading-none ${
+                gearText === 'R'
+                  ? 'text-[#d97777]'
+                  : gearText === 'N'
+                    ? 'text-slate-300'
+                    : 'text-[#e2c275]'
+              }`}
+            >
+              {gearText}
+            </span>
+          </div>
+          <div className="text-[1.02rem] font-bold text-[#f3f4f6] tabular-nums leading-none">
+            {speedKmh}{' '}
+            <span className="text-[0.66rem] font-medium text-slate-400">km/h</span>
+          </div>
+        </div>
+        <div className="mt-1.5 h-[3px] w-full bg-white/10 rounded-full overflow-hidden">
+          <div
+            className="h-full rounded-full transition-[width,background-color] duration-75"
+            style={{
+              width: `${rpmPct}%`,
+              backgroundColor: rpm > 0.84 ? '#d9a441' : '#cbd5e1',
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Classic Brushed-Metal Pedal Cluster */}
+      <div className="flex items-end gap-2.5">
+        <div className="flex flex-col items-center gap-2">
+          {/* Turbo / Overdrive Boost Button */}
+          <button
+            type="button"
+            onContextMenu={(e) => e.preventDefault()}
+            onPointerDown={handleBoostBtnDown}
+            aria-label="ওভারড্রাইভ টান"
+            className={`w-[74px] sm:w-[84px] h-[38px] rounded-xl border text-[0.75rem] font-semibold tracking-wide flex items-center justify-center gap-1.5 cursor-pointer touch-none transition-[transform,background-color,border-color] duration-75 ${
+              boostActive
+                ? 'bg-[#2c261a]/95 border-[#e2c275] text-[#f3d999] translate-y-[2px]'
+                : 'bg-[#141720]/88 border-white/15 text-[#cbd5e1]'
+            }`}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="w-3.5 h-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="17 11 12 6 7 11" />
+              <polyline points="17 18 12 13 7 18" />
+            </svg>
+            <span>টান</span>
+          </button>
+
+          {/* Brake / Reverse Pedal */}
+          <div
+            onContextMenu={(e) => e.preventDefault()}
+            onPointerDown={handleBrakeDown}
+            aria-label="ব্রেক ও রিভার্স প্যাডেল"
+            className={`w-[74px] sm:w-[84px] h-[82px] sm:h-[92px] rounded-2xl border flex flex-col items-center justify-between py-2.5 px-2 cursor-pointer touch-none shadow-[0_10px_24px_rgba(0,0,0,0.55)] transition-[transform,background-color,border-color] duration-75 ${
+              brakePressed
+                ? 'bg-[#26191b]/95 border-[#c76d6d]/90 text-[#f8e3e3] translate-y-[2px]'
+                : 'bg-gradient-to-b from-[#1a1e28]/92 to-[#10131a]/95 border-white/18 text-[#d4d8e2]'
+            }`}
+          >
+            {/* Machined Horizontal Pedal Treads */}
+            <div className="w-full flex flex-col gap-1.5 px-1.5 pointer-events-none opacity-45">
+              <div className="h-[3px] rounded-full bg-white/35" />
+              <div className="h-[3px] rounded-full bg-white/30" />
+              <div className="h-[3px] rounded-full bg-white/25" />
+            </div>
+            <div className="text-center pointer-events-none">
+              <div className="text-[0.8rem] sm:text-[0.86rem] font-semibold tracking-wide leading-tight">
+                ব্রেক
+              </div>
+              <div className="text-[0.6rem] font-medium tracking-widest text-slate-400 mt-0.5">
+                BRAKE · R
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Classic Tall Accelerator Pedal */}
+        <div
+          ref={gasRef}
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={handleGasDown}
+          aria-label="অ্যাক্সিলারেটর গ্যাস প্যাডেল"
+          className={`w-[84px] sm:w-[98px] h-[128px] sm:h-[144px] rounded-2xl border flex flex-col items-center justify-between py-2.5 px-2 cursor-pointer touch-none shadow-[0_12px_28px_rgba(0,0,0,0.6)] transition-[transform,background-color,border-color] duration-75 ${
+            boostActive && gasPressed
+              ? 'bg-gradient-to-b from-[#2b2518]/95 to-[#171920]/95 border-[#e2c275] text-[#faf5e6] translate-y-[2px]'
+              : gasPressed
+                ? 'bg-gradient-to-b from-[#252a36]/95 to-[#161922]/95 border-[#e2c275]/80 text-[#f8fafc] translate-y-[2px]'
+                : 'bg-gradient-to-b from-[#1e222d]/92 to-[#11141c]/95 border-white/20 text-[#e2e6ef]'
+          }`}
+        >
+          {/* Subtle top overdrive indicator strip */}
+          <div className="w-full flex items-center justify-center pb-1 border-b border-white/10 pointer-events-none">
+            <span
+              className={`text-[0.58rem] font-semibold tracking-wider ${
+                boostActive ? 'text-[#e2c275]' : 'text-slate-400'
+              }`}
+            >
+              OVERDRIVE
+            </span>
+          </div>
+
+          {/* Machined Vertical Sport Pedal Grooves */}
+          <div className="flex gap-2 h-11 items-center pointer-events-none opacity-45">
+            <div className="w-[3px] h-full rounded-full bg-white/30" />
+            <div className="w-[3px] h-full rounded-full bg-white/40" />
+            <div className="w-[3px] h-full rounded-full bg-white/30" />
+          </div>
+
+          <div className="text-center pointer-events-none">
+            <div className="text-[0.9rem] sm:text-[0.98rem] font-semibold tracking-wide leading-tight">
+              গ্যাস
+            </div>
+            <div className="text-[0.58rem] font-medium tracking-widest text-slate-400 mt-0.5">
+              ACCEL
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -128,13 +490,17 @@ export default function App() {
   }, [pushToast]);
 
   useEffect(() => {
-    if (hud.camMode !== 2 || !hud.inVehicle) {
+    if (!hud.inVehicle) {
       setSeatPanelOpen(false);
     }
-  }, [hud.camMode, hud.inVehicle]);
+  }, [hud.inVehicle]);
 
-  const handleHoldControl = useCallback((key: KeyControlName, pressed: boolean) => {
-    engineRef.current?.setKeyControl(key, pressed);
+  const handleAnalogControl = useCallback((patch: Partial<AnalogControls>) => {
+    engineRef.current?.setAnalogControl(patch);
+  }, []);
+
+  const handleSteerChange = useCallback((steer: number) => {
+    engineRef.current?.setAnalogControl({ steer });
   }, []);
 
   const updateSeat = (patch: Partial<SeatOffset>) => {
@@ -168,7 +534,23 @@ export default function App() {
       ? enterLabel
       : '🚶 হাঁটা';
 
-  const isCockpitActive = hud.camMode === 2 && hud.inVehicle;
+  const isBusVehicle =
+    hud.activeVehicleKind === 'bus_local' ||
+    hud.activeVehicleKind === 'bus_blue' ||
+    hud.activeVehicleKind === 'bus_dd';
+  const canOpenSeatPanel = hud.inVehicle && (hud.seats.length > 1 || hud.camMode === 2);
+  const currentSeat = hud.seats[hud.activeSeatIndex] ?? null;
+
+  // Group bus seats by row for the interactive 2+2 floorplan
+  const busRowMap = new Map<number, Array<{ seat: (typeof hud.seats)[number]; index: number }>>();
+  if (isBusVehicle) {
+    hud.seats.forEach((seat, index) => {
+      const r = seat.row ?? 0;
+      const list = busRowMap.get(r) ?? [];
+      list.push({ seat, index });
+      busRowMap.set(r, list);
+    });
+  }
 
   return (
     <div className="w-full h-[100dvh] max-w-[1100px] mx-auto flex flex-col p-1.5 gap-1.5 bg-[#0d101b] text-white overflow-hidden">
@@ -252,18 +634,32 @@ export default function App() {
             >
               {CAM_LABELS[hud.camMode] ?? CAM_LABELS[0]}
             </button>
-            {isCockpitActive && (
+            {hud.inVehicle && hud.hasDoor && (
+              <button
+                type="button"
+                onClick={() => engineRef.current?.toggleVehicleDoor()}
+                title="দরজা খুলুন / বন্ধ করুন (O)"
+                className={`px-2 py-1 rounded-[9px] text-[0.78rem] font-semibold border transition-transform active:scale-95 whitespace-nowrap cursor-pointer ${
+                  hud.doorOpen
+                    ? 'bg-[#22c55e] border-[#bbf7d0] text-[#052e16]'
+                    : 'bg-gradient-to-b from-[#2d3454] to-[#1c2138] border-white/25 text-white'
+                }`}
+              >
+                {hud.doorOpen ? '🚪 খোলা' : '🚪 দরজা'}
+              </button>
+            )}
+            {canOpenSeatPanel && (
               <button
                 type="button"
                 onClick={() => setSeatPanelOpen((v) => !v)}
-                title="ড্রাইভার সিট এডজাস্ট করুন"
+                title="যেকোনো সিটে বসুন / পজিশন এডজাস্ট করুন ( [ / ] )"
                 className={`px-2 py-1 rounded-[9px] text-[0.78rem] font-semibold border transition-transform active:scale-95 whitespace-nowrap cursor-pointer ${
                   seatPanelOpen
                     ? 'bg-[#ffd000] border-[#fff3b0] text-[#121628]'
                     : 'bg-gradient-to-b from-[#2d3454] to-[#1c2138] border-[#ffd000]/70 text-[#ffd000]'
                 }`}
               >
-                🪑 সিট
+                🪑 সিট{hud.seats.length > 1 && currentSeat ? ` · ${currentSeat.shortLabel}` : ''}
               </button>
             )}
             <button
@@ -298,15 +694,233 @@ export default function App() {
             </div>
           )}
 
-          {/* COCKPIT SEAT ADJUSTMENT POPOVER */}
-          {isCockpitActive && seatPanelOpen && (
-            <div className="pointer-events-auto absolute top-2.5 right-2.5 w-[256px] sm:w-[280px] bg-[#121628]/95 border border-[#ffd000]/75 rounded-xl p-3 text-[0.76rem] shadow-[0_10px_28px_rgba(0,0,0,0.6)] z-10">
-              <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-white/15">
-                <span className="font-bold text-[#ffd000]">🪑 সিট পজিশন</span>
+          {/* VEHICLE SEAT PICKER & COCKPIT POSITION POPOVER */}
+          {canOpenSeatPanel && seatPanelOpen && (
+            <div className="pointer-events-auto absolute top-2.5 right-2.5 w-[274px] sm:w-[316px] max-h-[76dvh] overflow-y-auto bg-[#121628]/95 border border-[#ffd000]/75 rounded-xl p-3 text-[0.76rem] shadow-[0_10px_28px_rgba(0,0,0,0.6)] z-10">
+              <div className="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-white/15">
+                <div className="min-w-0">
+                  <div className="font-bold text-[#ffd000] truncate">
+                    🪑 {hud.activeVehicleName ?? 'গাড়ির সিট'}
+                  </div>
+                  {currentSeat && (
+                    <div className="text-[0.69rem] text-slate-300 truncate">
+                      বর্তমান: {currentSeat.label}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSeatPanelOpen(false)}
+                  className="text-[0.72rem] bg-white/10 hover:bg-white/20 text-white px-2 py-0.5 rounded cursor-pointer shrink-0"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* SEAT LAYOUT / PICKER */}
+              {hud.seats.length > 1 && (
+                <div className="mb-3 pb-2.5 border-b border-white/15">
+                  {isBusVehicle ? (
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between text-[0.68rem] text-slate-400 px-0.5">
+                        <span>🚪 বাম (প্রবেশ)</span>
+                        <span>সামনে ↑</span>
+                        <span>ড্রাইভার ডানে 🛞</span>
+                      </div>
+
+                      {/* Row 0: Front Bonnet / Helper + Driver */}
+                      {(() => {
+                        const row0 = busRowMap.get(0) ?? [];
+                        const bonnet = row0.find((s) => s.seat.col === 0);
+                        const driver = row0.find((s) => s.seat.col === 3);
+                        return (
+                          <div className="grid grid-cols-2 gap-1.5 pb-1 border-b border-white/10">
+                            {bonnet ? (
+                              <button
+                                type="button"
+                                onClick={() => engineRef.current?.setActiveSeat(bonnet.index)}
+                                className={`px-2 py-1.5 rounded-lg text-[0.71rem] font-semibold border cursor-pointer transition-colors ${
+                                  hud.activeSeatIndex === bonnet.index
+                                    ? 'bg-[#ffd000] border-[#fff3b0] text-[#121628]'
+                                    : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-slate-200'
+                                }`}
+                              >
+                                🚪 {bonnet.seat.shortLabel}
+                              </button>
+                            ) : (
+                              <div />
+                            )}
+                            {driver && (
+                              <button
+                                type="button"
+                                onClick={() => engineRef.current?.setActiveSeat(driver.index)}
+                                className={`px-2 py-1.5 rounded-lg text-[0.71rem] font-semibold border cursor-pointer transition-colors ${
+                                  hud.activeSeatIndex === driver.index
+                                    ? 'bg-[#ffd000] border-[#fff3b0] text-[#121628]'
+                                    : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-slate-200'
+                                }`}
+                              >
+                                🛞 {driver.seat.shortLabel}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                      {/* Rows 1..4: Standard 2 + Aisle + 2 Coach Grid */}
+                      {[1, 2, 3, 4].map((rowNum) => {
+                        const rowItems = busRowMap.get(rowNum);
+                        if (!rowItems || rowItems.length === 0) return null;
+                        const c0 = rowItems.find((s) => s.seat.col === 0);
+                        const c1 = rowItems.find((s) => s.seat.col === 1);
+                        const c2 = rowItems.find((s) => s.seat.col === 2);
+                        const c3 = rowItems.find((s) => s.seat.col === 3);
+
+                        const renderBusSeatBtn = (
+                          entry: { seat: (typeof hud.seats)[number]; index: number } | undefined,
+                          fallbackText = 'সিঁড়ি'
+                        ) =>
+                          entry ? (
+                            <button
+                              type="button"
+                              onClick={() => engineRef.current?.setActiveSeat(entry.index)}
+                              title={entry.seat.label}
+                              className={`px-1 py-1.5 rounded-md text-[0.67rem] font-semibold border cursor-pointer transition-colors truncate ${
+                                hud.activeSeatIndex === entry.index
+                                  ? 'bg-[#ffd000] border-[#fff3b0] text-[#121628]'
+                                  : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-slate-200'
+                              }`}
+                            >
+                              {entry.seat.shortLabel}
+                            </button>
+                          ) : (
+                            <div className="px-1 py-1.5 rounded-md text-[0.63rem] text-slate-500 bg-white/[0.02] border border-white/5 text-center">
+                              {fallbackText}
+                            </div>
+                          );
+
+                        return (
+                          <div
+                            key={rowNum}
+                            className="grid grid-cols-[1fr_1fr_10px_1fr_1fr] gap-1 items-center"
+                          >
+                            {renderBusSeatBtn(c0)}
+                            {renderBusSeatBtn(c1)}
+                            <div className="h-4 border-x border-dashed border-white/15" />
+                            {renderBusSeatBtn(c2)}
+                            {renderBusSeatBtn(c3)}
+                          </div>
+                        );
+                      })}
+
+                      {/* Row 5: Rear 3-seat selectable bench */}
+                      {(() => {
+                        const backRow = busRowMap.get(5);
+                        if (!backRow || backRow.length === 0) return null;
+                        return (
+                          <div className="grid grid-cols-3 gap-1 pt-1 border-t border-white/10">
+                            {backRow.map(({ seat, index }) => (
+                              <button
+                                key={seat.id}
+                                type="button"
+                                onClick={() => engineRef.current?.setActiveSeat(index)}
+                                title={seat.label}
+                                className={`px-1.5 py-1.5 rounded-md text-[0.68rem] font-semibold border cursor-pointer transition-colors truncate ${
+                                  hud.activeSeatIndex === index
+                                    ? 'bg-[#ffd000] border-[#fff3b0] text-[#121628]'
+                                    : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-slate-200'
+                                }`}
+                              >
+                                {seat.shortLabel}
+                              </button>
+                            ))}
+                          </div>
+                        );
+                      })()}
+
+                      {/* Row 6: Double-Decker Upper Deck Front Balcony */}
+                      {(() => {
+                        const upperRow = busRowMap.get(6);
+                        if (!upperRow || upperRow.length === 0) return null;
+                        return (
+                          <div className="pt-1.5 mt-0.5 border-t border-white/15">
+                            <div className="text-[0.67rem] text-[#74d4ff] font-semibold mb-1">
+                              🪜 দোতলা (উপরের তলা)
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {upperRow.map(({ seat, index }) => (
+                                <button
+                                  key={seat.id}
+                                  type="button"
+                                  onClick={() => engineRef.current?.setActiveSeat(index)}
+                                  title={seat.label}
+                                  className={`px-2 py-1.5 rounded-lg text-[0.71rem] font-semibold border cursor-pointer transition-colors ${
+                                    hud.activeSeatIndex === index
+                                      ? 'bg-[#ffd000] border-[#fff3b0] text-[#121628]'
+                                      : 'bg-[#1b2944] hover:bg-[#24375a] border-[#74d4ff]/35 text-[#bfeaff]'
+                                  }`}
+                                >
+                                  {seat.shortLabel}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {hud.seats.map((seat, idx) => (
+                        <button
+                          key={seat.id}
+                          type="button"
+                          onClick={() => engineRef.current?.setActiveSeat(idx)}
+                          className={`px-2 py-1.5 rounded-lg text-[0.72rem] font-semibold border text-left truncate cursor-pointer transition-colors ${
+                            hud.activeSeatIndex === idx
+                              ? 'bg-[#ffd000] border-[#fff3b0] text-[#121628]'
+                              : 'bg-white/[0.07] hover:bg-white/[0.13] border-white/15 text-slate-200'
+                          }`}
+                        >
+                          {seat.isDriver ? '🛞 ' : '💺 '}
+                          {seat.shortLabel}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Passenger-seat Auto-Driver controls */}
+                  {currentSeat && !currentSeat.isDriver && (
+                    <div className="mt-2 pt-2 border-t border-white/10 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => engineRef.current?.toggleAutoDriver()}
+                        className={`flex-1 px-2 py-1.5 rounded-lg text-[0.7rem] font-bold border cursor-pointer transition-colors ${
+                          hud.autoDriverEnabled
+                            ? 'bg-[#22c55e] border-[#86efac] text-[#052e16]'
+                            : 'bg-white/10 hover:bg-white/15 border-white/20 text-white'
+                        }`}
+                      >
+                        🧑‍✈️ অটো ড্রাইভার: {hud.autoDriverEnabled ? 'চালু' : 'বন্ধ'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => engineRef.current?.setActiveSeat(0)}
+                        className="px-2 py-1.5 rounded-lg text-[0.7rem] font-bold bg-[#ffd000]/20 hover:bg-[#ffd000]/30 border border-[#ffd000]/50 text-[#ffd000] cursor-pointer whitespace-nowrap"
+                      >
+                        🛞 ড্রাইভার
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* SEAT POSITION FINE-TUNE */}
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="font-semibold text-[0.72rem] text-slate-300">সিট অ্যাডজাস্টমেন্ট</span>
                 <button
                   type="button"
                   onClick={() => engineRef.current?.resetSeatOffset()}
-                  className="text-[0.7rem] bg-white/10 hover:bg-white/20 text-white px-2 py-0.5 rounded cursor-pointer"
+                  className="text-[0.68rem] bg-white/10 hover:bg-white/20 text-white px-2 py-0.5 rounded cursor-pointer"
                 >
                   রিসেট
                 </button>
@@ -420,9 +1034,87 @@ export default function App() {
             </div>
           )}
 
-          <div className="absolute bottom-2.5 right-2.5 bg-[#0f1220]/85 border border-white/20 rounded-[10px] px-2.5 py-1 text-[0.82rem] font-bold text-[#74d4ff] tabular-nums">
-            {hud.isReverse ? `R ${hud.speedKmh}` : hud.speedKmh} km/h
-          </div>
+          {/* ON-SCREEN CLASSIC RACING TOUCHPAD CONTROLS */}
+          {hud.mode === 'PLAYING' && (
+            <>
+              {/* Bottom-Left: Classic Quick Actions (Horn + Enter/Exit) & Steering TouchPad */}
+              <div className="pointer-events-auto absolute bottom-2.5 left-2.5 sm:bottom-3.5 sm:left-3.5 flex flex-col items-start gap-2 z-10">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onContextMenu={(e) => e.preventDefault()}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      engineRef.current?.triggerSoundBomb();
+                    }}
+                    title="হর্ন (Space / H)"
+                    className="h-[38px] px-3 rounded-xl border border-white/15 bg-[#12151d]/88 hover:bg-[#1b202c] active:translate-y-[1px] text-[#e2e6ef] font-medium text-[0.76rem] sm:text-[0.8rem] flex items-center gap-1.5 cursor-pointer touch-none shadow-[0_6px_16px_rgba(0,0,0,0.45)]"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="w-4 h-4 text-[#e2c275]"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.75}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                    </svg>
+                    <span>হর্ন</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onContextMenu={(e) => e.preventDefault()}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      engineRef.current?.toggleEnterExitVehicle();
+                    }}
+                    title="গাড়িতে উঠুন / নামুন (F)"
+                    className={`h-[38px] px-3 rounded-xl border active:translate-y-[1px] font-medium text-[0.76rem] sm:text-[0.8rem] flex items-center gap-1.5 cursor-pointer touch-none shadow-[0_6px_16px_rgba(0,0,0,0.45)] ${
+                      !hud.inVehicle && hud.nearbyVehicleName
+                        ? 'bg-[#252a36]/95 border-[#e2c275]/80 text-[#faf5e6]'
+                        : 'bg-[#12151d]/88 hover:bg-[#1b202c] border-white/15 text-[#e2e6ef]'
+                    }`}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="w-4 h-4 text-[#cbd5e1]"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.75}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M13 4h3a2 2 0 0 1 2 2v14" />
+                      <path d="M2 20h3" />
+                      <path d="M13 20h9" />
+                      <path d="M10 12v.01" />
+                      <path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z" />
+                    </svg>
+                    <span>{hud.inVehicle ? 'নামুন' : hud.nearbyVehicleName ? 'উঠুন' : 'হাঁটা'}</span>
+                  </button>
+                </div>
+
+                <SteeringTouchPad onSteerChange={handleSteerChange} />
+              </div>
+
+              {/* Bottom-Right: Classic Auto Gear Cluster & Brake/Accelerate Pedals */}
+              <div className="pointer-events-auto absolute bottom-2.5 right-2.5 sm:bottom-3.5 sm:right-3.5 z-10">
+                <RacingPedals
+                  onAnalogChange={handleAnalogControl}
+                  speedKmh={hud.speedKmh}
+                  isReverse={hud.isReverse}
+                  gear={hud.gear}
+                  rpm={hud.rpm}
+                />
+              </div>
+            </>
+          )}
 
           {toasts.map((toast) => (
             <div key={toast.id} className="callout-toast" style={{ color: toast.color }}>
@@ -468,8 +1160,8 @@ export default function App() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left mb-3.5 text-[0.8rem]">
                 <div className="bg-white/[0.07] border border-white/15 rounded-[10px] px-2.5 py-1.5 leading-snug">
-                  <strong className="text-[#ffd000] block mb-0.5">⬆️ চালান, 🛑 ব্রেক ও রিভার্স</strong>
-                  W / ↑ চাপলে চলবে, S / ↓ চাপলে থামবে এবং চেপে রাখলে রিভার্সে চলবে! A / D দিয়ে ৩৬০° ঘুরুন।
+                  <strong className="text-[#ffd000] block mb-0.5">🏎️ টাচপ্যাড ও কীবোর্ড কন্ট্রোল</strong>
+                  বাম পাশে ডানে-বামে স্টিয়ারিং টাচপ্যাড, আর ডান পাশে গ্যাস-ব্রেক ও টান প্যাডেল! কীবোর্ডে WASD / Arrow দিয়েও চালাতে পারবেন।
                 </div>
                 <div className="bg-white/[0.07] border border-white/15 rounded-[10px] px-2.5 py-1.5 leading-snug">
                   <strong className="text-[#ffd000] block mb-0.5">🚘 GTA মোড: যেকোনো যান চালান!</strong>
@@ -567,87 +1259,6 @@ export default function App() {
           </div>
         )}
       </main>
-
-      {/* BOTTOM EXTERNAL CONTROL DECK (ORIGINAL SPLIT LAYOUT) */}
-      <section className="flex items-stretch justify-between gap-1.5 sm:gap-2 py-0.5 touch-none" aria-label="Controls">
-        <div className="flex-[1.35] flex gap-1 sm:gap-1.5 items-stretch">
-          <HoldButton
-            controlKey="left"
-            onHoldChange={handleHoldControl}
-            className="flex-1 min-h-[54px] sm:min-h-[56px] rounded-[12px] sm:rounded-[14px] border-2 border-white/25 bg-gradient-to-b from-[#3b82f6] to-[#1d4ed8] shadow-[0_4px_0_#1e3a8a] text-white font-bold text-[0.9rem] sm:text-[1.05rem] flex flex-col items-center justify-center cursor-pointer"
-          >
-            <span>◀ বামে</span>
-            <small className="hidden sm:block text-[0.62rem] opacity-85 font-medium">A / ←</small>
-          </HoldButton>
-          <HoldButton
-            controlKey="right"
-            onHoldChange={handleHoldControl}
-            className="flex-1 min-h-[54px] sm:min-h-[56px] rounded-[12px] sm:rounded-[14px] border-2 border-white/25 bg-gradient-to-b from-[#3b82f6] to-[#1d4ed8] shadow-[0_4px_0_#1e3a8a] text-white font-bold text-[0.9rem] sm:text-[1.05rem] flex flex-col items-center justify-center cursor-pointer"
-          >
-            <span>ডানে ▶</span>
-            <small className="hidden sm:block text-[0.62rem] opacity-85 font-medium">D / →</small>
-          </HoldButton>
-        </div>
-
-        <div className="flex-[0.9] flex gap-1 sm:gap-1.5 items-stretch">
-          <button
-            type="button"
-            onContextMenu={(e) => e.preventDefault()}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              engineRef.current?.triggerSoundBomb();
-            }}
-            className="ctrl-btn-base flex-1 min-h-[54px] sm:min-h-[56px] rounded-[12px] sm:rounded-[14px] border-2 border-[#ff9ec2] bg-gradient-to-b from-[#ff2e93] to-[#be125c] shadow-[0_4px_0_#7a0939] text-white font-bold text-[0.82rem] sm:text-[0.9rem] flex flex-col items-center justify-center cursor-pointer"
-          >
-            <span>📢</span>
-            <small className="hidden sm:block text-[0.62rem] opacity-85 font-medium">হর্ন</small>
-          </button>
-
-          <button
-            type="button"
-            onContextMenu={(e) => e.preventDefault()}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              engineRef.current?.toggleEnterExitVehicle();
-            }}
-            className={`ctrl-btn-base flex-1 min-h-[54px] sm:min-h-[56px] rounded-[12px] sm:rounded-[14px] border-2 text-white font-bold text-[0.82rem] sm:text-[0.9rem] flex flex-col items-center justify-center cursor-pointer ${
-              !hud.inVehicle && hud.nearbyVehicleName
-                ? 'bg-gradient-to-b from-[#22c55e] to-[#15803d] border-[#86efac] shadow-[0_4px_0_#14532d]'
-                : 'bg-gradient-to-b from-[#f59e0b] to-[#b45309] border-[#fde047] shadow-[0_4px_0_#78350f]'
-            }`}
-          >
-            <span>{hud.inVehicle ? '🚪' : hud.nearbyVehicleName ? enterLabel : '🚶'}</span>
-            <small className="hidden sm:block text-[0.62rem] opacity-85 font-medium">F</small>
-          </button>
-        </div>
-
-        <div className="flex-[1.75] flex gap-1 sm:gap-1.5 items-stretch">
-          <HoldButton
-            controlKey="brake"
-            onHoldChange={handleHoldControl}
-            className="flex-1 min-h-[54px] sm:min-h-[56px] rounded-[12px] sm:rounded-[14px] border-2 border-[#fca5a5] bg-gradient-to-b from-[#ef4444] to-[#b91c1c] shadow-[0_4px_0_#7f1d1d] text-white font-bold text-[0.82rem] sm:text-[0.9rem] flex flex-col items-center justify-center cursor-pointer"
-          >
-            <span>🛑 R</span>
-            <small className="hidden sm:block text-[0.62rem] opacity-85 font-medium">S / ↓</small>
-          </HoldButton>
-          <HoldButton
-            controlKey="gas"
-            onHoldChange={handleHoldControl}
-            className="flex-[1.35] min-h-[54px] sm:min-h-[56px] rounded-[12px] sm:rounded-[14px] border-2 border-[#86efac] bg-gradient-to-b from-[#22c55e] to-[#15803d] shadow-[0_4px_0_#14532d] text-white font-bold text-[0.88rem] sm:text-[0.98rem] flex flex-col items-center justify-center cursor-pointer"
-          >
-            <span>⬆️ গ্যাস</span>
-            <small className="hidden sm:block text-[0.62rem] opacity-85 font-medium">W / ↑</small>
-          </HoldButton>
-          <HoldButton
-            controlKey="boost"
-            onHoldChange={handleHoldControl}
-            className="flex-[0.85] min-h-[54px] sm:min-h-[56px] rounded-[12px] sm:rounded-[14px] border-2 border-[#fef08a] bg-gradient-to-b from-[#eab308] to-[#b45309] shadow-[0_4px_0_#713f12] text-white font-bold text-[0.82rem] sm:text-[0.9rem] flex flex-col items-center justify-center cursor-pointer"
-          >
-            <span>⚡ টান</span>
-            <small className="hidden sm:block text-[0.62rem] opacity-85 font-medium">SHIFT</small>
-          </HoldButton>
-        </div>
-      </section>
     </div>
   );
 }

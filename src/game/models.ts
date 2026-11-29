@@ -19,9 +19,187 @@ import {
   getCarHeadlightTexture,
   getCarTaillightTexture,
   getCrackedGlassTexture,
+  getDashTrimTexture,
   getDhakaMetroPlateTexture,
+  getInteriorFloorTexture,
   getScrapeDecalTexture,
 } from './textures';
+import type { DoorSpec } from './types';
+
+export function updateVehicleDoors(mesh: THREE.Group, targetOpen: number, dt: number): number {
+  const doors = mesh.userData?.doors as DoorSpec[] | undefined;
+  if (!doors || doors.length === 0) return 0;
+  const current = typeof mesh.userData.doorOpen === 'number' ? (mesh.userData.doorOpen as number) : 0;
+  const clampedTarget = Math.max(0, Math.min(1, targetOpen));
+  mesh.userData.doorTarget = clampedTarget;
+  const next = current + (clampedTarget - current) * Math.min(1, 5.8 * dt);
+  mesh.userData.doorOpen = Math.abs(next - clampedTarget) < 0.004 ? clampedTarget : next;
+  const t = mesh.userData.doorOpen as number;
+  for (let i = 0; i < doors.length; i++) {
+    const d = doors[i];
+    d.pivot.rotation.y = d.closedRotY + (d.openRotY - d.closedRotY) * t;
+    if (d.pivot2 && typeof d.closedRotY2 === 'number' && typeof d.openRotY2 === 'number') {
+      d.pivot2.rotation.y = d.closedRotY2 + (d.openRotY2 - d.closedRotY2) * t;
+    }
+  }
+  return t;
+}
+
+function buildBusDoorBay(
+  g: THREE.Group,
+  halfW: number,
+  doorZMin: number,
+  doorZMax: number,
+  sillY: number,
+  topY: number,
+  bodyMat: THREE.Material,
+  darkMat: THREE.Material,
+  glassMat: THREE.Material,
+  accentColor: number
+): DoorSpec {
+  const doorLen = doorZMax - doorZMin;
+  const doorH = topY - sillY;
+  const doorMidZ = (doorZMin + doorZMax) * 0.5;
+  const cavityDepth = 0.44;
+  const innerX = -halfW + cavityDepth;
+
+  // Dark stairwell cavity walls & step-well backdrop
+  const stepWellBack = new THREE.Mesh(new THREE.BoxGeometry(0.06, doorH, doorLen), darkMat);
+  stepWellBack.position.set(innerX, sillY + doorH * 0.5, doorMidZ);
+  const stepWellFront = new THREE.Mesh(new THREE.BoxGeometry(cavityDepth, doorH, 0.06), darkMat);
+  stepWellFront.position.set(-halfW + cavityDepth * 0.5, sillY + doorH * 0.5, doorZMin + 0.03);
+  const stepWellRear = new THREE.Mesh(new THREE.BoxGeometry(cavityDepth, doorH, 0.06), darkMat);
+  stepWellRear.position.set(-halfW + cavityDepth * 0.5, sillY + doorH * 0.5, doorZMax - 0.03);
+  g.add(stepWellBack, stepWellFront, stepWellRear);
+
+  // Textured diamond-plate steps & warm amber stairwell light
+  const stepMat = new THREE.MeshLambertMaterial({ map: getInteriorFloorTexture('diamond_plate') });
+  const step1 = new THREE.Mesh(new THREE.BoxGeometry(cavityDepth, 0.07, doorLen - 0.06), stepMat);
+  step1.position.set(-halfW + cavityDepth * 0.5, sillY + 0.05, doorMidZ);
+  const step2 = new THREE.Mesh(new THREE.BoxGeometry(cavityDepth * 0.62, 0.07, doorLen - 0.06), stepMat);
+  step2.position.set(-halfW + cavityDepth * 0.72, sillY + 0.28, doorMidZ);
+  const stepLight = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.04, doorLen * 0.6),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a })
+  );
+  stepLight.position.set(-halfW + 0.16, topY - 0.04, doorMidZ);
+  const grabPole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.022, 0.022, doorH - 0.12, 6),
+    new THREE.MeshLambertMaterial({ color: 0xfacc15 })
+  );
+  grabPole.position.set(-halfW + 0.12, sillY + doorH * 0.5, doorZMax - 0.1);
+  g.add(step1, step2, stepLight, grabPole);
+
+  // Two-leaf bi-fold pneumatic bus door hinged at front & rear jambs
+  const leafLen = doorLen * 0.49;
+  const trimMat = new THREE.MeshLambertMaterial({ color: accentColor });
+
+  const pivot1 = new THREE.Group();
+  pivot1.position.set(-halfW - 0.015, sillY, doorZMin);
+  const leaf1Body = new THREE.Mesh(new THREE.BoxGeometry(0.05, doorH - 0.02, leafLen), bodyMat);
+  leaf1Body.position.set(0, doorH * 0.5, leafLen * 0.5);
+  const leaf1Win = new THREE.Mesh(new THREE.BoxGeometry(0.065, doorH * 0.46, leafLen * 0.72), glassMat);
+  leaf1Win.position.set(0, doorH * 0.66, leafLen * 0.5);
+  const leaf1Strip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, leafLen * 0.88), trimMat);
+  leaf1Strip.position.set(0, doorH * 0.24, leafLen * 0.5);
+  pivot1.add(leaf1Body, leaf1Win, leaf1Strip);
+
+  const pivot2 = new THREE.Group();
+  pivot2.position.set(-halfW - 0.015, sillY, doorZMax);
+  const leaf2Body = new THREE.Mesh(new THREE.BoxGeometry(0.05, doorH - 0.02, leafLen), bodyMat);
+  leaf2Body.position.set(0, doorH * 0.5, -leafLen * 0.5);
+  const leaf2Win = new THREE.Mesh(new THREE.BoxGeometry(0.065, doorH * 0.46, leafLen * 0.72), glassMat);
+  leaf2Win.position.set(0, doorH * 0.66, -leafLen * 0.5);
+  const leaf2Strip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, leafLen * 0.88), trimMat);
+  leaf2Strip.position.set(0, doorH * 0.24, -leafLen * 0.5);
+  pivot2.add(leaf2Body, leaf2Win, leaf2Strip);
+
+  g.add(pivot1, pivot2);
+
+  return {
+    pivot: pivot1,
+    closedRotY: 0,
+    openRotY: -1.35,
+    pivot2,
+    closedRotY2: 0,
+    openRotY2: 1.35,
+  };
+}
+
+function buildSegmentedBusBody(
+  g: THREE.Group,
+  width: number,
+  bodyBotY: number,
+  bodyTopY: number,
+  frontZ: number,
+  rearZ: number,
+  doorZMin: number,
+  doorZMax: number,
+  doorSillY: number,
+  doorTopY: number,
+  bodyMat: THREE.Material
+): void {
+  const fullH = bodyTopY - bodyBotY;
+  const fullMidY = (bodyTopY + bodyBotY) * 0.5;
+  const halfW = width * 0.5;
+  const cavityDepth = 0.44;
+
+  // Rear main body behind doorway
+  const mainLen = rearZ - doorZMax;
+  const mainBody = new THREE.Mesh(new THREE.BoxGeometry(width, fullH, mainLen, 4, 4, 8), bodyMat);
+  mainBody.position.set(0, fullMidY, (doorZMax + rearZ) * 0.5);
+  mainBody.userData.deformable = true;
+
+  // Front nose section ahead of doorway
+  const frontLen = doorZMin - frontZ;
+  const frontBody = new THREE.Mesh(new THREE.BoxGeometry(width, fullH, frontLen, 4, 4, 2), bodyMat);
+  frontBody.position.set(0, fullMidY, (frontZ + doorZMin) * 0.5);
+  frontBody.userData.deformable = true;
+
+  // Right-side & center mass spanning the doorway zone (leaves left cavity hollow!)
+  const doorSpanLen = doorZMax - doorZMin;
+  const doorMidZ = (doorZMin + doorZMax) * 0.5;
+  const innerSpanW = width - cavityDepth;
+  const innerBlock = new THREE.Mesh(new THREE.BoxGeometry(innerSpanW, fullH, doorSpanLen, 3, 4, 2), bodyMat);
+  innerBlock.position.set(cavityDepth * 0.5, fullMidY, doorMidZ);
+  innerBlock.userData.deformable = true;
+
+  // Step sill below door & lintel header above door
+  const sillH = Math.max(0.08, doorSillY - bodyBotY);
+  const sillMesh = new THREE.Mesh(new THREE.BoxGeometry(cavityDepth, sillH, doorSpanLen), bodyMat);
+  sillMesh.position.set(-halfW + cavityDepth * 0.5, bodyBotY + sillH * 0.5, doorMidZ);
+
+  const headerH = Math.max(0.14, bodyTopY - doorTopY);
+  const headerMesh = new THREE.Mesh(new THREE.BoxGeometry(cavityDepth, headerH, doorSpanLen), bodyMat);
+  headerMesh.position.set(-halfW + cavityDepth * 0.5, doorTopY + headerH * 0.5, doorMidZ);
+
+  g.add(mainBody, frontBody, innerBlock, sillMesh, headerMesh);
+}
+
+function cropSidePlaneBehindDoor(
+  widthFull: number,
+  height: number,
+  fullMinZ: number,
+  fullMaxZ: number,
+  cutZ: number,
+  mat: THREE.Material,
+  xPos: number,
+  yPos: number
+): THREE.Mesh {
+  const newLen = fullMaxZ - cutZ;
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(newLen, height, 8, 3), mat);
+  plane.position.set(xPos, yPos, (cutZ + fullMaxZ) * 0.5);
+  plane.rotation.y = -Math.PI / 2;
+  plane.userData.deformable = true;
+
+  const uStart = Math.max(0, (cutZ - fullMinZ) / (fullMaxZ - fullMinZ));
+  const uv = plane.geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setX(i, uStart + uv.getX(i) * (1 - uStart));
+  }
+  uv.needsUpdate = true;
+  return plane;
+}
 
 export const ROAD_HALF_W = 5.6;
 
@@ -836,30 +1014,47 @@ export function buildJustBlueBus(busName = 'টগর'): THREE.Group {
   const creamMat = new THREE.MeshLambertMaterial({ color: 0xfef3c7 });
   const orangeMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(2.65, 2.55, 8.6, 4, 4, 10), blueMat);
-  body.position.set(0, 1.82, 0);
-  body.userData.deformable = true;
-  g.add(body);
+  const doorZMin = -3.96;
+  const doorZMax = -3.16;
+  const doorSillY = 0.62;
+  const doorTopY = 2.66;
+  buildSegmentedBusBody(g, 2.65, 0.545, 3.095, -4.3, 4.3, doorZMin, doorZMax, doorSillY, doorTopY, blueMat);
 
   const sideTex = createJustBlueBusSideTexture();
   const sideMat = new THREE.MeshBasicMaterial({ map: sideTex });
-  const leftSide = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 1.35, 10, 3), sideMat);
-  leftSide.position.set(-1.34, 1.25, 0);
-  leftSide.rotation.y = -Math.PI / 2;
-  leftSide.userData.deformable = true;
+  const leftSide = cropSidePlaneBehindDoor(8.4, 1.35, -4.2, 4.2, doorZMax, sideMat, -1.34, 1.25);
   const rightSide = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 1.35, 10, 3), sideMat);
   rightSide.position.set(1.34, 1.25, 0);
   rightSide.rotation.y = Math.PI / 2;
   rightSide.userData.deformable = true;
   g.add(leftSide, rightSide);
 
-  [-1.335, 1.335].forEach((sx) => {
-    const winStrip = new THREE.Mesh(new THREE.PlaneGeometry(7.9, 0.92, 8, 2), glassMat);
-    winStrip.position.set(sx, 2.48, 0.1);
-    winStrip.rotation.y = sx < 0 ? -Math.PI / 2 : Math.PI / 2;
-    winStrip.userData.deformable = true;
-    g.add(winStrip);
-  });
+  const leftWinLen = 4.05 - doorZMax;
+  const leftWinStrip = new THREE.Mesh(new THREE.PlaneGeometry(leftWinLen, 0.92, 6, 2), glassMat);
+  leftWinStrip.position.set(-1.335, 2.48, (doorZMax + 4.05) * 0.5);
+  leftWinStrip.rotation.y = -Math.PI / 2;
+  leftWinStrip.userData.deformable = true;
+  const rightWinStrip = new THREE.Mesh(new THREE.PlaneGeometry(7.9, 0.92, 8, 2), glassMat);
+  rightWinStrip.position.set(1.335, 2.48, 0.1);
+  rightWinStrip.rotation.y = Math.PI / 2;
+  rightWinStrip.userData.deformable = true;
+  g.add(leftWinStrip, rightWinStrip);
+
+  const doorSpec = buildBusDoorBay(
+    g,
+    1.325,
+    doorZMin,
+    doorZMax,
+    doorSillY,
+    doorTopY,
+    blueMat,
+    darkMat,
+    glassMat,
+    0xfacc15
+  );
+  g.userData.doors = [doorSpec];
+  g.userData.doorOpen = 0;
+  g.userData.doorTarget = 0;
 
   const frontGlass = new THREE.Mesh(
     new THREE.PlaneGeometry(2.42, 1.48, 4, 3),
@@ -895,6 +1090,16 @@ export function buildJustBlueBus(busName = 'টগর'): THREE.Group {
     g.add(mirrorArm, mirrorHead, mirrorInd);
   });
 
+  const tlMat = new THREE.MeshBasicMaterial({ map: getCarTaillightTexture() });
+  [-0.96, 0.96].forEach((hx) => {
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.08), tlMat);
+    tl.position.set(hx, 1.15, 4.31);
+    g.add(tl);
+  });
+  const rearWin = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.78, 0.08), glassMat);
+  rearWin.position.set(0, 2.42, 4.31);
+  g.add(rearWin);
+
   const wheels: THREE.Group[] = [];
   [[-1.2, -2.55], [1.2, -2.55], [-1.22, 2.35], [1.22, 2.35]].forEach(([wx, wz]) => {
     const w = buildVehicleWheel(0.55, 0.32);
@@ -915,22 +1120,36 @@ export function buildJustDoubleDeckerBus(busName = 'সূর্যমুখী'
   const glassMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
   const silverMat = new THREE.MeshLambertMaterial({ color: 0xd1d5db });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(2.75, 4.15, 8.9, 4, 6, 10), redMat);
-  body.position.set(0, 2.62, 0);
-  body.userData.deformable = true;
-  g.add(body);
+  const doorZMin = -4.12;
+  const doorZMax = -3.32;
+  const doorSillY = 0.62;
+  const doorTopY = 2.66;
+  buildSegmentedBusBody(g, 2.75, 0.545, 4.695, -4.45, 4.45, doorZMin, doorZMax, doorSillY, doorTopY, redMat);
 
   const sideTex = createJustDoubleDeckerSideTexture();
   const sideMat = new THREE.MeshBasicMaterial({ map: sideTex });
-  const leftSide = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 3.95, 10, 5), sideMat);
-  leftSide.position.set(-1.39, 2.65, 0);
-  leftSide.rotation.y = -Math.PI / 2;
-  leftSide.userData.deformable = true;
+  const leftSide = cropSidePlaneBehindDoor(8.8, 3.95, -4.4, 4.4, doorZMax, sideMat, -1.39, 2.65);
   const rightSide = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 3.95, 10, 5), sideMat);
   rightSide.position.set(1.39, 2.65, 0);
   rightSide.rotation.y = Math.PI / 2;
   rightSide.userData.deformable = true;
   g.add(leftSide, rightSide);
+
+  const doorSpec = buildBusDoorBay(
+    g,
+    1.375,
+    doorZMin,
+    doorZMax,
+    doorSillY,
+    doorTopY,
+    redMat,
+    darkMat,
+    glassMat,
+    0xfacc15
+  );
+  g.userData.doors = [doorSpec];
+  g.userData.doorOpen = 0;
+  g.userData.doorTarget = 0;
 
   const upperFrame = new THREE.Mesh(new THREE.BoxGeometry(2.38, 1.05, 0.12), silverMat);
   upperFrame.position.set(0, 3.95, -4.46);
@@ -959,6 +1178,7 @@ export function buildJustDoubleDeckerBus(busName = 'সূর্যমুখী'
   grille.userData.deformable = true;
   g.add(bumper, grille);
 
+  const tlMat = new THREE.MeshBasicMaterial({ map: getCarTaillightTexture() });
   [-0.95, 0.95].forEach((hx) => {
     const hl = new THREE.Mesh(
       new THREE.BoxGeometry(0.44, 0.2, 0.1),
@@ -966,7 +1186,15 @@ export function buildJustDoubleDeckerBus(busName = 'সূর্যমুখী'
     );
     hl.position.set(hx, 1.12, -4.48);
     hl.userData.isHeadlight = true;
-    g.add(hl);
+
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.24, 0.08), tlMat);
+    tl.position.set(hx, 1.18, 4.46);
+
+    const mirrorArm = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.07, 0.07), darkMat);
+    mirrorArm.position.set(hx * 1.5, 2.68, -4.38);
+    const mirrorHead = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.44, 0.18), darkMat);
+    mirrorHead.position.set(hx * 1.66, 2.48, -4.46);
+    g.add(hl, tl, mirrorArm, mirrorHead);
   });
 
   const wheels: THREE.Group[] = [];
@@ -990,10 +1218,11 @@ export function buildLocalBus(busName = 'রূপসা এক্সপ্র�
   const roofMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
   const orangeMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(2.58, 2.45, 8.2, 4, 4, 10), greenMat);
-  body.position.set(0, 1.76, 0);
-  body.userData.deformable = true;
-  g.add(body);
+  const doorZMin = -3.82;
+  const doorZMax = -3.04;
+  const doorSillY = 0.6;
+  const doorTopY = 2.6;
+  buildSegmentedBusBody(g, 2.58, 0.535, 2.985, -4.1, 4.1, doorZMin, doorZMax, doorSillY, doorTopY, greenMat);
 
   // Classic local bus roof luggage carrier rack
   const rack = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.22, 6.2), roofMat);
@@ -1003,23 +1232,39 @@ export function buildLocalBus(busName = 'রূপসা এক্সপ্র�
 
   const sideTex = createLocalBusSideTexture(busName);
   const sideMat = new THREE.MeshBasicMaterial({ map: sideTex });
-  const leftSide = new THREE.Mesh(new THREE.PlaneGeometry(8.0, 1.32, 10, 3), sideMat);
-  leftSide.position.set(-1.31, 1.2, 0);
-  leftSide.rotation.y = -Math.PI / 2;
-  leftSide.userData.deformable = true;
+  const leftSide = cropSidePlaneBehindDoor(8.0, 1.32, -4.0, 4.0, doorZMax, sideMat, -1.31, 1.2);
   const rightSide = new THREE.Mesh(new THREE.PlaneGeometry(8.0, 1.32, 10, 3), sideMat);
   rightSide.position.set(1.31, 1.2, 0);
   rightSide.rotation.y = Math.PI / 2;
   rightSide.userData.deformable = true;
   g.add(leftSide, rightSide);
 
-  [-1.305, 1.305].forEach((sx) => {
-    const winStrip = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 0.88, 8, 2), glassMat);
-    winStrip.position.set(sx, 2.38, 0.1);
-    winStrip.rotation.y = sx < 0 ? -Math.PI / 2 : Math.PI / 2;
-    winStrip.userData.deformable = true;
-    g.add(winStrip);
-  });
+  const leftWinLen = 3.85 - doorZMax;
+  const leftWinStrip = new THREE.Mesh(new THREE.PlaneGeometry(leftWinLen, 0.88, 6, 2), glassMat);
+  leftWinStrip.position.set(-1.305, 2.38, (doorZMax + 3.85) * 0.5);
+  leftWinStrip.rotation.y = -Math.PI / 2;
+  leftWinStrip.userData.deformable = true;
+  const rightWinStrip = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 0.88, 8, 2), glassMat);
+  rightWinStrip.position.set(1.305, 2.38, 0.1);
+  rightWinStrip.rotation.y = Math.PI / 2;
+  rightWinStrip.userData.deformable = true;
+  g.add(leftWinStrip, rightWinStrip);
+
+  const doorSpec = buildBusDoorBay(
+    g,
+    1.29,
+    doorZMin,
+    doorZMax,
+    doorSillY,
+    doorTopY,
+    greenMat,
+    darkMat,
+    glassMat,
+    0xfacc15
+  );
+  g.userData.doors = [doorSpec];
+  g.userData.doorOpen = 0;
+  g.userData.doorTarget = 0;
 
   const frontGlass = new THREE.Mesh(
     new THREE.PlaneGeometry(2.35, 1.42, 4, 3),
@@ -1038,6 +1283,7 @@ export function buildLocalBus(busName = 'রূপসা এক্সপ্র�
   bumper.userData.deformable = true;
   g.add(grille, bumper);
 
+  const tlMat = new THREE.MeshBasicMaterial({ map: getCarTaillightTexture() });
   [-0.94, 0.94].forEach((hx) => {
     const hl = new THREE.Mesh(
       new THREE.BoxGeometry(0.42, 0.18, 0.1),
@@ -1047,8 +1293,19 @@ export function buildLocalBus(busName = 'রূপসা এক্সপ্র�
     hl.userData.isHeadlight = true;
     const ind = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.1), orangeMat);
     ind.position.set(hx, 0.78, -4.13);
-    g.add(hl, ind);
+
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.22, 0.08), tlMat);
+    tl.position.set(hx, 1.08, 4.11);
+
+    const mirrorArm = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.06), darkMat);
+    mirrorArm.position.set(hx * 1.44, 2.66, -4.05);
+    const mirrorHead = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.4, 0.16), darkMat);
+    mirrorHead.position.set(hx * 1.59, 2.48, -4.12);
+    g.add(hl, ind, tl, mirrorArm, mirrorHead);
   });
+  const rearWin = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.74, 0.08), glassMat);
+  rearWin.position.set(0, 2.34, 4.11);
+  g.add(rearWin);
 
   const wheels: THREE.Group[] = [];
   [[-1.16, -2.45], [1.16, -2.45], [-1.18, 2.25], [1.18, 2.25]].forEach(([wx, wz]) => {
@@ -1065,81 +1322,250 @@ export function buildLocalBus(busName = 'রূপসা এক্সপ্র�
 
 export function buildMotorcycle(): THREE.Group {
   const g = new THREE.Group();
-  const tankCols = [0xdc2626, 0x2563eb, 0x111827, 0x16a34a];
-  const tankMat = new THREE.MeshLambertMaterial({ color: tankCols[Math.floor(Math.random() * tankCols.length)] });
-  const darkMat = new THREE.MeshLambertMaterial({ color: 0x1f2937 });
+  const tankCols = [0xdc2626, 0x1d4ed8, 0x111827, 0x15803d, 0xf97316];
+  const bikeCol = tankCols[Math.floor(Math.random() * tankCols.length)];
+  const paintMat = new THREE.MeshPhongMaterial({
+    color: bikeCol,
+    specular: 0xf8fafc,
+    shininess: 95,
+  });
+  const darkMat = new THREE.MeshLambertMaterial({ color: 0x18181b });
+  const engineMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+  const chromeMat = new THREE.MeshPhongMaterial({
+    color: 0xe2e8f0,
+    specular: 0xffffff,
+    shininess: 115,
+  });
 
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.42, 1.45, 2, 2, 4), darkMat);
-  frame.position.set(0, 0.58, 0);
-  frame.userData.deformable = true;
-  const tank = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.56, 2, 2, 2), tankMat);
-  tank.position.set(0, 0.88, -0.18);
-  tank.userData.deformable = true;
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 6), darkMat);
+  // Sculpted motorcycle chassis & fuel tank/tail silhouette
+  const bodyProfile: Array<[number, number]> = [
+    [-0.44, 0.84],
+    [-0.24, 1.02],
+    [0.06, 0.99],
+    [0.14, 0.84],
+    [0.64, 0.88],
+    [0.82, 0.96],
+    [0.86, 0.85],
+    [0.44, 0.71],
+    [-0.36, 0.68],
+  ];
+  const tankBody = addExtrudedBody(bodyProfile, 0.34, paintMat, 0.04, 0.025);
+  tankBody.userData.deformable = true;
+  g.add(tankBody);
+
+  // Engine block + twin downtube frame + chrome exhaust muffler
+  const engine = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.42), engineMat);
+  engine.position.set(0, 0.54, -0.04);
+  engine.userData.deformable = true;
+  const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.042, 0.86, 8), chromeMat);
+  exhaust.rotation.x = Math.PI / 2 - 0.14;
+  exhaust.position.set(0.18, 0.44, 0.36);
+
+  // Stepped rider + pillion black seat
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 0.68), darkMat);
+  seat.position.set(0, 0.84, 0.28);
+  seat.rotation.x = -0.06;
+
+  // Front telescopic forks, mudguard, sporty headlight fairing & visor
+  [-0.1, 0.1].forEach((fx) => {
+    const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.022, 0.72, 6), chromeMat);
+    fork.position.set(fx, 0.68, -0.58);
+    fork.rotation.x = 0.34;
+    g.add(fork);
+  });
+  const frontFender = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.38), paintMat);
+  frontFender.position.set(0, 0.62, -0.66);
+  frontFender.rotation.x = 0.2;
+
+  const cowl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.24), paintMat);
+  cowl.position.set(0, 0.95, -0.54);
+  cowl.rotation.x = -0.22;
+  const visor = new THREE.Mesh(
+    new THREE.BoxGeometry(0.22, 0.18, 0.04),
+    new THREE.MeshPhongMaterial({ color: 0x090d16, specular: 0xffffff, shininess: 120 })
+  );
+  visor.position.set(0, 1.09, -0.51);
+  visor.rotation.x = -0.45;
+  const headlight = new THREE.Mesh(
+    new THREE.BoxGeometry(0.2, 0.12, 0.06),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a })
+  );
+  headlight.position.set(0, 0.93, -0.65);
+  headlight.userData.isHeadlight = true;
+
+  const taillight = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.07, 0.06),
+    new THREE.MeshBasicMaterial({ color: 0xef4444 })
+  );
+  taillight.position.set(0, 0.9, 0.86);
+
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.66, 6), darkMat);
   handle.rotation.z = Math.PI / 2;
-  handle.position.set(0, 1.05, -0.52);
+  handle.position.set(0, 1.05, -0.42);
 
+  [-0.26, 0.26].forEach((mx) => {
+    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.04), darkMat);
+    mirror.position.set(mx, 1.15, -0.44);
+    g.add(mirror);
+  });
+
+  // Articulated Rider (jacket, helmet with visor, arms reaching handlebar, legs on pegs)
   const riderGrp = new THREE.Group();
   riderGrp.userData.isRider = true;
-  const riderBody = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42, 0.62, 0.28),
-    new THREE.MeshLambertMaterial({ color: 0x334155 })
-  );
-  riderBody.position.set(0, 1.24, 0.14);
-  riderBody.rotation.x = -0.22;
-  const helmet = new THREE.Mesh(
-    new THREE.SphereGeometry(0.19, 10, 10),
-    new THREE.MeshLambertMaterial({ color: 0x0f172a })
-  );
-  helmet.position.set(0, 1.66, 0.04);
-  riderGrp.add(riderBody, helmet);
+  const jacketMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+  const pantMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+  const helmetMat = new THREE.MeshPhongMaterial({ color: 0x111827, specular: 0xffffff, shininess: 110 });
 
-  const wf = buildVehicleWheel(0.34, 0.14);
+  const riderBody = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.56, 0.24), jacketMat);
+  riderBody.position.set(0, 1.22, 0.08);
+  riderBody.rotation.x = -0.34;
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.165, 10, 10), helmetMat);
+  helmet.position.set(0, 1.57, -0.05);
+  const helmetVisor = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.09, 0.08),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+  );
+  helmetVisor.position.set(0, 1.56, -0.19);
+  riderGrp.add(riderBody, helmet, helmetVisor);
+
+  [-0.22, 0.22].forEach((sx) => {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.44), jacketMat);
+    arm.position.set(sx, 1.18, -0.18);
+    arm.rotation.x = 0.44;
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.46, 0.12), pantMat);
+    leg.position.set(sx * 0.85, 0.72, 0.05);
+    leg.rotation.x = -0.25;
+    riderGrp.add(arm, leg);
+  });
+
+  const wf = buildCarAlloyWheel(0.34, 0.13, true);
   wf.position.set(0, 0.34, -0.68);
   wf.userData.isWheel = true;
-  const wr = buildVehicleWheel(0.34, 0.16);
+  const wr = buildCarAlloyWheel(0.34, 0.16, true);
   wr.position.set(0, 0.34, 0.68);
   wr.userData.isWheel = true;
 
-  g.add(frame, tank, handle, riderGrp, wf, wr);
-  g.userData.wheels = [wf, wf, wr, wr];
+  g.add(engine, exhaust, seat, frontFender, cowl, visor, headlight, taillight, handle, riderGrp, wf, wr);
+  g.userData.wheels = [wf, wr];
   return g;
 }
 
 export function buildCNG(): THREE.Group {
   const g = new THREE.Group();
-  const greenMat = new THREE.MeshLambertMaterial({ color: 0x15803d });
+  const greenMat = new THREE.MeshPhongMaterial({
+    color: 0x15803d,
+    specular: 0xdcfce7,
+    shininess: 70,
+  });
   const yellowMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
-  const darkMat = new THREE.MeshLambertMaterial({ color: 0x111827 });
+  const canopyMat = new THREE.MeshLambertMaterial({ color: 0x18181b });
+  const grillMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
+  const glassMat = new THREE.MeshPhongMaterial({
+    color: 0x1e293b,
+    specular: 0xffffff,
+    shininess: 115,
+  });
 
-  const lower = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.75, 2.35, 3, 2, 5), greenMat);
-  lower.position.set(0, 0.68, 0);
+  // Curved Bajaj RE CNG lower nose & rear engine body
+  const cngBodyProfile: Array<[number, number]> = [
+    [-1.24, 0.34],
+    [-1.26, 0.66],
+    [-1.08, 0.92],
+    [-0.58, 0.94],
+    [-0.55, 0.50],
+    [0.42, 0.50],
+    [0.52, 0.96],
+    [1.18, 0.98],
+    [1.22, 0.38],
+  ];
+  const lower = addExtrudedBody(cngBodyProfile, 1.38, greenMat, 0.05, 0.03);
   lower.userData.deformable = true;
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.14, 2.37, 3, 1, 5), yellowMat);
-  stripe.position.set(0, 0.88, 0);
-  stripe.userData.deformable = true;
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.78, 1.75, 3, 2, 4), darkMat);
-  roof.position.set(0, 1.44, 0.18);
-  roof.userData.deformable = true;
-  const windshield = new THREE.Mesh(
-    new THREE.BoxGeometry(1.22, 0.64, 0.1),
-    new THREE.MeshLambertMaterial({ color: 0x93c5fd })
-  );
-  windshield.position.set(0, 1.38, -1.06);
-  windshield.rotation.x = 0.25;
+  g.add(lower);
 
-  const wf = buildVehicleWheel(0.3, 0.16);
-  wf.position.set(0, 0.3, -0.98);
+  // Iconic Bangladeshi yellow waist band + front fender over single front wheel
+  const stripeFront = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.13, 0.68), yellowMat);
+  stripeFront.position.set(0, 0.84, -0.84);
+  const stripeRear = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.13, 0.72), yellowMat);
+  stripeRear.position.set(0, 0.86, 0.84);
+  const frontFender = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.48), greenMat);
+  frontFender.position.set(0, 0.48, -1.04);
+  g.add(stripeFront, stripeRear, frontFender);
+
+  // Curved black rexin canopy roof + rear canvas back + corner pillars
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.14, 1.88, 3, 1, 4), canopyMat);
+  roof.position.set(0, 1.76, 0.12);
+  roof.userData.deformable = true;
+  const rearCanvas = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.82, 0.12, 3, 2, 1), canopyMat);
+  rearCanvas.position.set(0, 1.36, 1.06);
+  rearCanvas.rotation.x = 0.12;
+  rearCanvas.userData.deformable = true;
+  g.add(roof, rearCanvas);
+
+  // Windshield frame & clear glass + A-pillars + iconic metallic side safety cages!
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.72, 0.06), glassMat);
+  windshield.position.set(0, 1.34, -0.92);
+  windshield.rotation.x = 0.32;
+  g.add(windshield);
+
+  [-0.64, 0.64].forEach((sx) => {
+    const aPillar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.86, 0.07), canopyMat);
+    aPillar.position.set(sx, 1.34, -0.88);
+    aPillar.rotation.x = 0.32;
+
+    // Metallic protective side safety cage bars
+    for (let b = 0; b < 3; b++) {
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.82, 6), grillMat);
+      bar.rotation.x = Math.PI / 2;
+      bar.position.set(sx, 0.78 + b * 0.14, 0.02);
+      g.add(bar);
+    }
+
+    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, 0.06), canopyMat);
+    mirror.position.set(sx + (sx > 0 ? 0.12 : -0.12), 1.36, -0.92);
+
+    const ind = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.09, 0.06),
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+    );
+    ind.position.set(sx * 0.78, 0.74, -1.25);
+
+    const tl = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.11, 0.06),
+      new THREE.MeshBasicMaterial({ color: 0xef4444 })
+    );
+    tl.position.set(sx * 0.78, 0.72, 1.22);
+
+    g.add(aPillar, mirror, ind, tl);
+  });
+
+  // Interior driver seat & passenger bench + central round headlight + bumper guard
+  const paxBench = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.24, 0.44), canopyMat);
+  paxBench.position.set(0, 0.68, 0.65);
+  const hl = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.12, 0.12, 0.08, 12),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a })
+  );
+  hl.rotation.x = Math.PI / 2;
+  hl.position.set(0, 0.72, -1.26);
+  hl.userData.isHeadlight = true;
+
+  const bumper = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.36, 8), grillMat);
+  bumper.rotation.z = Math.PI / 2;
+  bumper.position.set(0, 0.42, -1.28);
+  g.add(paxBench, hl, bumper);
+
+  const wf = buildCarAlloyWheel(0.28, 0.15, true);
+  wf.position.set(0, 0.28, -0.98);
   wf.userData.isWheel = true;
-  const wrL = buildVehicleWheel(0.3, 0.16);
-  wrL.position.set(-0.72, 0.3, 0.76);
+  const wrL = buildCarAlloyWheel(0.28, 0.16, true);
+  wrL.position.set(-0.7, 0.28, 0.78);
   wrL.userData.isWheel = true;
-  const wrR = buildVehicleWheel(0.3, 0.16);
-  wrR.position.set(0.72, 0.3, 0.76);
+  const wrR = buildCarAlloyWheel(0.28, 0.16, true);
+  wrR.position.set(0.7, 0.28, 0.78);
   wrR.userData.isWheel = true;
 
-  g.add(lower, stripe, roof, windshield, wf, wrL, wrR);
-  g.userData.wheels = [wf, wf, wrL, wrR];
+  g.add(wf, wrL, wrR);
+  g.userData.wheels = [wf, wrL, wrR];
   return g;
 }
 
@@ -1249,11 +1675,13 @@ function addVipRoofStrobe(g: THREE.Group, y: number, z: number): void {
     new THREE.MeshBasicMaterial({ color: 0xef4444 })
   );
   beaconR.position.set(-0.24, y + 0.03, z);
+  beaconR.userData.isStrobeR = true;
   const beaconB = new THREE.Mesh(
     new THREE.BoxGeometry(0.38, 0.075, 0.14),
     new THREE.MeshBasicMaterial({ color: 0x3b82f6 })
   );
   beaconB.position.set(0.24, y + 0.03, z);
+  beaconB.userData.isStrobeB = true;
   g.add(barBase, beaconR, beaconB);
 }
 
@@ -1824,28 +2252,167 @@ export function buildCar(isVip = false): THREE.Group {
 
 export function buildTruck(): THREE.Group {
   const g = new THREE.Group();
-  const cabMat = new THREE.MeshLambertMaterial({ color: 0xd97706 });
+  const cabMat = new THREE.MeshPhongMaterial({
+    color: 0xd97706,
+    specular: 0xfde68a,
+    shininess: 70,
+  });
   const cargoMat = new THREE.MeshLambertMaterial({ color: 0x166534 });
-  const glassMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+  const redArtMat = new THREE.MeshLambertMaterial({ color: 0xb91c1c });
+  const yellowArtMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+  const darkMat = new THREE.MeshLambertMaterial({ color: 0x111827 });
+  const glassMat = new THREE.MeshPhongMaterial({
+    color: 0x151e2c,
+    specular: 0xffffff,
+    shininess: 115,
+  });
 
-  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.35, 2.15, 2.1, 4, 3, 4), cabMat);
-  cab.position.set(0, 1.58, -2.55);
+  // Steel ladder chassis + side fuel tank
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.28, 7.2), darkMat);
+  chassis.position.set(0, 0.56, 0.15);
+  const fuelTank = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.05, 10), darkMat);
+  fuelTank.rotation.x = Math.PI / 2;
+  fuelTank.position.set(-1.02, 0.62, -0.45);
+  g.add(chassis, fuelTank);
+
+  // Sculpted Bangladeshi Tata/Bedford truck cab silhouette
+  const cabProfile: Array<[number, number]> = [
+    [-3.65, 0.66],
+    [-3.70, 1.48],
+    [-3.52, 1.56],
+    [-3.32, 2.52],
+    [-3.05, 2.68],
+    [-1.60, 2.68],
+    [-1.54, 0.68],
+  ];
+  const cab = addExtrudedBody(cabProfile, 2.34, cabMat, 0.06, 0.04);
   cab.userData.deformable = true;
-  const glass = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.78, 0.1), glassMat);
-  glass.position.set(0, 1.98, -3.62);
-  const cargo = new THREE.Mesh(new THREE.BoxGeometry(2.45, 2.45, 5.2, 4, 3, 6), cargoMat);
-  cargo.position.set(0, 1.88, 1.25);
+  g.add(cab);
+
+  // Windshield, sun-visor brow, front grille, steel bumper, headlights & mirrors
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.76, 0.08), glassMat);
+  glass.position.set(0, 2.04, -3.45);
+  glass.rotation.x = 0.18;
+
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.16, 0.34), redArtMat);
+  visor.position.set(0, 2.58, -3.52);
+  visor.rotation.x = 0.22;
+
+  const grille = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.54, 0.56),
+    new THREE.MeshBasicMaterial({ map: getCarGrilleTexture('mpv') })
+  );
+  grille.position.set(0, 1.15, -3.72);
+  grille.rotation.y = Math.PI;
+
+  const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.3, 0.22), darkMat);
+  frontBumper.position.set(0, 0.68, -3.74);
+  frontBumper.userData.deformable = true;
+
+  const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.26, 0.2), darkMat);
+  rearBumper.position.set(0, 0.66, 3.88);
+  g.add(glass, visor, grille, frontBumper, rearBumper);
+
+  const tlMat = new THREE.MeshBasicMaterial({ map: getCarTaillightTexture() });
+  const truckDoors: DoorSpec[] = [];
+  const chromeHandleMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+  const cabArtMat = new THREE.MeshLambertMaterial({ map: getDashTrimTexture('truck_art') });
+  const stepPlateMat = new THREE.MeshLambertMaterial({ map: getInteriorFloorTexture('diamond_plate') });
+
+  [-1, 1].forEach((side) => {
+    const hl = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.18, 0.1),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    hl.position.set(side * 0.92, 1.06, -3.72);
+    hl.userData.isHeadlight = true;
+
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.18, 0.08), tlMat);
+    tl.position.set(side * 0.92, 0.84, 3.88);
+
+    // Dark recessed cab doorway backing & illuminated footstep
+    const cabRecess = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.48, 0.94), darkMat);
+    cabRecess.position.set(side * 1.155, 1.66, -2.42);
+    const stepBar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.56), stepPlateMat);
+    stepBar.position.set(side * 1.24, 0.78, -2.42);
+
+    // Hinged 3D truck cab door (hinge at front pillar z = -2.92)
+    const doorPivot = new THREE.Group();
+    doorPivot.position.set(side * 1.185, 0.92, -2.92);
+    const doorLower = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.82, 0.98), cabMat);
+    doorLower.position.set(0, 0.41, 0.49);
+    const doorArtStripe = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.24, 0.86), cabArtMat);
+    doorArtStripe.position.set(0, 0.48, 0.49);
+    const doorWinFrameTop = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.98), cabMat);
+    doorWinFrameTop.position.set(0, 1.48, 0.49);
+    const doorWinFrameBack = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.68, 0.08), cabMat);
+    doorWinFrameBack.position.set(0, 1.12, 0.94);
+    const doorWinFrameFront = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.68, 0.08), cabMat);
+    doorWinFrameFront.position.set(0, 1.12, 0.04);
+    const doorWin = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.62, 0.84), glassMat);
+    doorWin.position.set(0, 1.13, 0.49);
+    const doorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.16), chromeHandleMat);
+    doorHandle.position.set(side * 0.03, 0.72, 0.78);
+    doorPivot.add(
+      doorLower,
+      doorArtStripe,
+      doorWinFrameTop,
+      doorWinFrameBack,
+      doorWinFrameFront,
+      doorWin,
+      doorHandle
+    );
+
+    const mirrorArm = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.05), darkMat);
+    mirrorArm.position.set(side * 1.24, 2.15, -3.35);
+    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 0.15), darkMat);
+    mirror.position.set(side * 1.38, 1.98, -3.4);
+
+    g.add(hl, tl, cabRecess, stepBar, doorPivot, mirrorArm, mirror);
+    truckDoors.push({
+      pivot: doorPivot,
+      closedRotY: 0,
+      openRotY: side * 1.15,
+    });
+  });
+  g.userData.doors = truckDoors;
+  g.userData.doorOpen = 0;
+  g.userData.doorTarget = 0;
+
+  // Wooden/green slatted cargo bed with truck-art trim stripes & stacked cargo
+  const cargo = new THREE.Mesh(new THREE.BoxGeometry(2.45, 2.12, 5.2, 4, 3, 6), cargoMat);
+  cargo.position.set(0, 1.76, 1.25);
   cargo.userData.deformable = true;
 
-  g.add(cab, glass, cargo);
+  const cargoTopTarp = new THREE.Mesh(
+    new THREE.BoxGeometry(2.32, 0.34, 4.95),
+    new THREE.MeshLambertMaterial({ color: 0x334155 })
+  );
+  cargoTopTarp.position.set(0, 2.94, 1.25);
+  g.add(cargo, cargoTopTarp);
+
+  [-1.24, 1.24].forEach((sx) => {
+    const trimR = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.18, 5.15), redArtMat);
+    trimR.position.set(sx, 2.66, 1.25);
+    const trimY = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 5.15), yellowArtMat);
+    trimY.position.set(sx, 1.05, 1.25);
+    g.add(trimR, trimY);
+
+    for (let sz = -1.1; sz <= 3.6; sz += 1.15) {
+      const stake = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.18, 0.1), redArtMat);
+      stake.position.set(sx, 1.76, sz);
+      g.add(stake);
+    }
+  });
+
   const truckWheels: THREE.Group[] = [];
   [
-    [-1.24, -2.4],
-    [1.24, -2.4],
-    [-1.24, 1.8],
-    [1.24, 1.8],
-    [-1.24, 3.0],
-    [1.24, 3.0],
+    [-1.2, -2.55],
+    [1.2, -2.55],
+    [-1.22, 1.65],
+    [1.22, 1.65],
+    [-1.22, 2.9],
+    [1.22, 2.9],
   ].forEach(([wx, wz]) => {
     const wh = buildVehicleWheel(0.52, 0.3);
     wh.position.set(wx, 0.52, wz);

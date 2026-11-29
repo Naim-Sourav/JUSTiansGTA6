@@ -4,6 +4,13 @@ export type GameMode = 'MENU' | 'PLAYING' | 'PAUSED' | 'GAMEOVER';
 
 export type KeyControlName = 'left' | 'right' | 'gas' | 'boost' | 'brake';
 
+export interface AnalogControls {
+  steer: number;
+  gas: number;
+  brake: number;
+  boost: boolean;
+}
+
 export type VehicleKind =
   | 'rickshaw'
   | 'moto'
@@ -53,9 +60,21 @@ export interface DrivableVehicle {
   passengerCount: number;
 }
 
+export type TrafficAIState =
+  | 'CRUISE'
+  | 'OVERTAKE'
+  | 'YIELD_TO_PLAYER'
+  | 'STOP_FOR_PASSENGER'
+  | 'JAM_CREEP'
+  | 'PANIC_SWERVE';
+
 export interface TrafficEntity {
   type: 'moto' | 'cng' | 'car' | 'local_bus' | 'bus' | 'truck';
   isVip?: boolean;
+  aiState: TrafficAIState;
+  isCampusTurnBus?: boolean;
+  isBrokenDown?: boolean;
+  campusStopDone?: boolean;
   mesh: THREE.Group;
   label: string;
   value: number;
@@ -63,8 +82,35 @@ export interface TrafficEntity {
   halfL: number;
   lethal: boolean;
   speed: number; // base cruising speed
+  cruiseSpeed: number; // dynamically varying target cruise speed
   currentSpeed: number; // actual AI-controlled speed
+  speedPhase: number;
+  speedChangeTimer: number;
   targetX: number; // lane/gap target X
+  steerAngle: number;
+  pitch: number;
+  roll: number;
+  wheelRadius: number;
+  stuckTimer: number;
+  reverseTimer: number;
+  reverseSteer: number;
+  escapeTimer: number;
+  reactionDelay: number;
+  reactionTimer: number;
+  lastBlockingRef: TrafficEntity | DrivableVehicle | 'player' | null;
+  weavePhase: number;
+  weaveAmp: number;
+  frustration: number;
+  hornCooldown: number;
+  dipperTimer: number;
+  hazardTimer: number;
+  signalSide: -1 | 0 | 1;
+  accordionDelay: number;
+  wasStoppedBehind: boolean;
+  uturnCooldown: number;
+  sidewalkRideTimer: number;
+  yieldTimer: number;
+  panicTimer: number;
   mass: number;
   isWrongLane: boolean;
   x: number;
@@ -113,6 +159,8 @@ export interface DebrisParticle {
   isSpark?: boolean;
   isGlass?: boolean;
   settled?: boolean;
+  smokeExpand?: number;
+  smokeStartOpacity?: number;
 }
 
 export interface WaitingPassenger {
@@ -153,6 +201,26 @@ export interface SeatOffset {
   z: number;
 }
 
+export interface VehicleSeat {
+  id: string;
+  label: string;
+  shortLabel: string;
+  isDriver: boolean;
+  eyeLocal: [number, number, number];
+  lookLocal: [number, number, number];
+  row?: number;
+  col?: number;
+}
+
+export interface DoorSpec {
+  pivot: THREE.Group;
+  closedRotY: number;
+  openRotY: number;
+  pivot2?: THREE.Group;
+  closedRotY2?: number;
+  openRotY2?: number;
+}
+
 export interface HudSnapshot {
   mode: GameMode;
   loss: number;
@@ -165,6 +233,7 @@ export interface HudSnapshot {
   isReverse: boolean;
   inVehicle: boolean;
   activeVehicleName: string | null;
+  activeVehicleKind: VehicleKind | null;
   nearbyVehicleName: string | null;
   guidanceText: string | null;
   camMode: number;
@@ -176,6 +245,13 @@ export interface HudSnapshot {
   weatherLabel: string;
   visibilityPct: number;
   seatOffset: SeatOffset;
+  seats: VehicleSeat[];
+  activeSeatIndex: number;
+  autoDriverEnabled: boolean;
+  doorOpen: boolean;
+  hasDoor: boolean;
+  gear: number;
+  rpm: number;
 }
 
 export interface ToastMessage {

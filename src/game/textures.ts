@@ -7,6 +7,7 @@ const cachedGrilleTex: Record<string, THREE.CanvasTexture> = {};
 let cachedCarHeadlightTex: THREE.CanvasTexture | null = null;
 let cachedCarTaillightTex: THREE.CanvasTexture | null = null;
 const cachedPlateTex: Record<string, THREE.CanvasTexture> = {};
+const cachedInteriorTex: Record<string, THREE.CanvasTexture> = {};
 
 export function setTextureAnisotropy(val: number): void {
   maxAnisotropy = Math.max(1, val);
@@ -1138,5 +1139,501 @@ export function getDhakaMetroPlateTexture(isVip = false): THREE.CanvasTexture {
 
   const tex = finalizeColorTexture(c);
   cachedPlateTex[key] = tex;
+  return tex;
+}
+
+export function getInteriorLeatherTexture(
+  variant: 'dark' | 'tan' | 'vip_quilted'
+): THREE.CanvasTexture {
+  const key = `leather_${variant}`;
+  if (cachedInteriorTex[key]) return cachedInteriorTex[key];
+
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  const base =
+    variant === 'tan' ? '#6b3e21' : variant === 'vip_quilted' ? '#362118' : '#1f2633';
+  const hi =
+    variant === 'tan' ? '#85502d' : variant === 'vip_quilted' ? '#4a2f22' : '#2b3446';
+  const stitch =
+    variant === 'tan' ? '#d9a46b' : variant === 'vip_quilted' ? '#d4a373' : '#64748b';
+
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle leather grain noise
+  for (let i = 0; i < 1800; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.08)';
+    ctx.fillRect((i * 73) % 256, (i * 137) % 256, 2, 2);
+  }
+
+  if (variant === 'vip_quilted') {
+    // Diamond quilted leather stitching + perforation dots
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = 3;
+    for (let k = -256; k < 512; k += 48) {
+      ctx.beginPath();
+      ctx.moveTo(k, 0);
+      ctx.lineTo(k + 256, 256);
+      ctx.moveTo(k + 256, 0);
+      ctx.lineTo(k, 256);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = stitch;
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.4;
+    for (let k = -256; k < 512; k += 48) {
+      ctx.beginPath();
+      ctx.moveTo(k + 1, 0);
+      ctx.lineTo(k + 257, 256);
+      ctx.moveTo(k + 255, 0);
+      ctx.lineTo(k - 1, 256);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  } else {
+    // Ribbed seat bolster panels & double-needle seam stitching
+    for (let y = 16; y < 248; y += 38) {
+      ctx.fillStyle = hi;
+      ctx.fillRect(16, y, 224, 24);
+      ctx.fillStyle = 'rgba(0,0,0,0.38)';
+      ctx.fillRect(16, y + 24, 224, 3);
+    }
+    ctx.strokeStyle = stitch;
+    ctx.setLineDash([5, 4]);
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(12, 10, 232, 236);
+    ctx.setLineDash([]);
+  }
+
+  // Micro perforation grid in center insert
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  for (let x = 32; x < 224; x += 10) {
+    for (let y = 24; y < 232; y += 10) {
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+
+  const tex = finalizeColorTexture(c, 1, 1);
+  cachedInteriorTex[key] = tex;
+  return tex;
+}
+
+export function getBusSeatFabricTexture(variant: 'blue' | 'dd' | 'local'): THREE.CanvasTexture {
+  const key = `bus_seat_${variant}`;
+  if (cachedInteriorTex[key]) return cachedInteriorTex[key];
+
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  const base = variant === 'dd' ? '#8c1d24' : variant === 'local' ? '#14532d' : '#1e3a8a';
+  const accent = variant === 'dd' ? '#facc15' : variant === 'local' ? '#4ade80' : '#38bdf8';
+  const stripe = variant === 'dd' ? '#b91c1c' : variant === 'local' ? '#166534' : '#2563eb';
+
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Woven moquette upholstery texture
+  for (let y = 0; y < 256; y += 8) {
+    ctx.fillStyle = y % 16 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)';
+    ctx.fillRect(0, y, 256, 4);
+  }
+  for (let x = 0; x < 256; x += 12) {
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    ctx.fillRect(x, 0, 5, 256);
+  }
+
+  // Geometric jacquard accents
+  ctx.fillStyle = accent;
+  for (let y = 28; y < 230; y += 44) {
+    for (let x = 26; x < 235; x += 48) {
+      ctx.globalAlpha = 0.25;
+      ctx.fillRect(x, y, 16, 6);
+      ctx.fillRect(x + 20, y + 14, 10, 10);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // Vinyl bolster border & white/cream piping
+  ctx.fillStyle = stripe;
+  ctx.fillRect(0, 0, 20, 256);
+  ctx.fillRect(236, 0, 20, 256);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(18, 6, 220, 244);
+
+  // Antimacassar / white headrest cloth band near top
+  ctx.fillStyle = 'rgba(241, 245, 249, 0.86)';
+  ctx.fillRect(34, 14, 188, 36);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(38, 18, 180, 28);
+
+  const tex = finalizeColorTexture(c, 1, 1);
+  cachedInteriorTex[key] = tex;
+  return tex;
+}
+
+export function getInteriorFloorTexture(
+  variant: 'carpet' | 'rubber_bus' | 'diamond_plate' | 'wood_bed'
+): THREE.CanvasTexture {
+  const key = `floor_${variant}`;
+  if (cachedInteriorTex[key]) return cachedInteriorTex[key];
+
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  if (variant === 'carpet') {
+    ctx.fillStyle = '#141821';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 2400; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.16)';
+      ctx.fillRect((i * 59) % 256, (i * 101) % 256, 2, 2);
+    }
+    ctx.fillStyle = '#0f131a';
+    ctx.fillRect(28, 28, 200, 200);
+    for (let y = 44; y < 216; y += 14) {
+      ctx.fillStyle = '#252d3d';
+      ctx.fillRect(42, y, 172, 5);
+    }
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(24, 24, 208, 208);
+    return (cachedInteriorTex[key] = finalizeColorTexture(c, 2, 2));
+  }
+
+  if (variant === 'rubber_bus') {
+    ctx.fillStyle = '#1c232e';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let x = 0; x < 256; x += 16) {
+      ctx.fillStyle = '#283140';
+      ctx.fillRect(x, 0, 7, 256);
+      ctx.fillStyle = '#0f141c';
+      ctx.fillRect(x + 7, 0, 3, 256);
+    }
+    // Non-slip raised studs
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+    for (let y = 12; y < 256; y += 24) {
+      for (let x = 10; x < 256; x += 24) {
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    return (cachedInteriorTex[key] = finalizeColorTexture(c, 2, 6));
+  }
+
+  if (variant === 'diamond_plate') {
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let y = 16; y < 256; y += 32) {
+      for (let x = 16; x < 256; x += 32) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(((x + y) / 32) % 2 === 0 ? Math.PI / 4 : -Math.PI / 4);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(-9, -2.5, 18, 5);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(-9, 2.5, 18, 2);
+        ctx.restore();
+      }
+    }
+    return (cachedInteriorTex[key] = finalizeColorTexture(c, 2, 2));
+  }
+
+  // wood_bed: weathered cargo truck wooden planks
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(0, 0, 256, 256);
+  const plankCols = ['#854d0e', '#713f12', '#92400e', '#6c3810'];
+  for (let i = 0; i < 6; i++) {
+    const x = i * (256 / 6);
+    ctx.fillStyle = plankCols[i % plankCols.length];
+    ctx.fillRect(x + 2, 0, 256 / 6 - 4, 256);
+    // Wood grain streaks
+    ctx.fillStyle = 'rgba(28, 15, 6, 0.25)';
+    for (let g = 0; g < 18; g++) {
+      ctx.fillRect(x + 5 + ((g * 7) % 30), (g * 23) % 240, 2, 26);
+    }
+    // Iron bolt heads along plank seam
+    ctx.fillStyle = '#1e293b';
+    for (let by = 24; by < 256; by += 64) {
+      ctx.beginPath();
+      ctx.arc(x + 10, by, 2.5, 0, Math.PI * 2);
+      ctx.arc(x + 32, by, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  return (cachedInteriorTex[key] = finalizeColorTexture(c, 1, 2));
+}
+
+export function getDashTrimTexture(
+  variant: 'woodgrain' | 'carbon' | 'brushed_metal' | 'truck_art'
+): THREE.CanvasTexture {
+  const key = `trim_${variant}`;
+  if (cachedInteriorTex[key]) return cachedInteriorTex[key];
+
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+
+  if (variant === 'woodgrain') {
+    const grad = ctx.createLinearGradient(0, 0, 256, 128);
+    grad.addColorStop(0, '#451a03');
+    grad.addColorStop(0.5, '#78350f');
+    grad.addColorStop(1, '#451a03');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = 'rgba(28, 12, 2, 0.42)';
+    ctx.lineWidth = 2;
+    for (let y = 6; y < 128; y += 9) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.bezierCurveTo(85, y + (y % 18 === 0 ? 6 : -6), 170, y - 5, 256, y + 2);
+      ctx.stroke();
+    }
+  } else if (variant === 'carbon') {
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(0, 0, 256, 128);
+    for (let y = 0; y < 128; y += 8) {
+      for (let x = 0; x < 256; x += 8) {
+        ctx.fillStyle = (x + y) % 16 === 0 ? '#1f2937' : '#0b0f17';
+        ctx.fillRect(x, y, 7, 7);
+      }
+    }
+  } else if (variant === 'brushed_metal') {
+    const grad = ctx.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0, '#94a3b8');
+    grad.addColorStop(0.5, '#cbd5e1');
+    grad.addColorStop(1, '#64748b');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    for (let y = 0; y < 128; y += 3) {
+      ctx.fillRect(0, y, 256, 1);
+    }
+  } else {
+    // truck_art: vibrant Bangladeshi truck cab folk-art panel
+    ctx.fillStyle = '#7f1d1d';
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(5, 5, 246, 118);
+    ctx.strokeStyle = '#22c55e';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(12, 12, 232, 104);
+
+    // Painted folk roses/lotus medallions
+    [52, 204].forEach((cx) => {
+      ctx.fillStyle = '#facc15';
+      for (let p = 0; p < 8; p++) {
+        const a = (p / 8) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(a) * 14, 64 + Math.sin(a) * 14, 7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#ec4899';
+      ctx.beginPath();
+      ctx.arc(cx, 64, 9, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    ctx.fillStyle = '#fef08a';
+    ctx.font = 'bold 20px "Hind Siliguri", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('মা-বাবার দোয়া', 128, 52);
+    ctx.fillStyle = '#86efac';
+    ctx.font = 'bold 14px "Hind Siliguri", sans-serif';
+    ctx.fillText('যশোর পরিবহন', 128, 82);
+  }
+
+  const tex = finalizeColorTexture(c);
+  cachedInteriorTex[key] = tex;
+  return tex;
+}
+
+export function getInfotainmentTexture(isVip: boolean): THREE.CanvasTexture {
+  const key = `info_${isVip ? 'vip' : 'std'}`;
+  if (cachedInteriorTex[key]) return cachedInteriorTex[key];
+
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 160;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#090f1d';
+  ctx.fillRect(0, 0, 256, 160);
+
+  // Top status bar
+  ctx.fillStyle = '#172554';
+  ctx.fillRect(0, 0, 256, 24);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('4G LTE   22°C', 10, 12);
+  ctx.textAlign = 'right';
+  ctx.fillText('14:35', 246, 12);
+
+  // Left half: Jessore–Churamankati mini navigation route UI
+  ctx.fillStyle = '#111c33';
+  ctx.fillRect(8, 30, 124, 120);
+  ctx.strokeStyle = '#1e3a8a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(8, 30, 124, 120);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(20, 130);
+  ctx.lineTo(120, 46);
+  ctx.moveTo(16, 78);
+  ctx.lineTo(124, 82);
+  ctx.stroke();
+  ctx.strokeStyle = isVip ? '#38bdf8' : '#22c55e';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(64, 144);
+  ctx.lineTo(68, 80);
+  ctx.lineTo(116, 62);
+  ctx.stroke();
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.arc(68, 86, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Right half: FM Radio / Media Widget
+  ctx.fillStyle = isVip ? '#1e1b4b' : '#0f292b';
+  ctx.fillRect(140, 30, 108, 120);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('FM 88.4', 194, 56);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '12px "Hind Siliguri", sans-serif';
+  ctx.fillText('যশোর লাইভ', 194, 78);
+  // Equalizer bars
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = isVip ? '#60a5fa' : '#34d399';
+    const bh = 14 + ((i * 11) % 24);
+    ctx.fillRect(156 + i * 13, 132 - bh, 8, bh);
+  }
+
+  const tex = finalizeColorTexture(c);
+  cachedInteriorTex[key] = tex;
+  return tex;
+}
+
+export function getBusInteriorWallTexture(variant: 'blue' | 'dd' | 'local'): THREE.CanvasTexture {
+  const key = `bus_wall_${variant}`;
+  if (cachedInteriorTex[key]) return cachedInteriorTex[key];
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = variant === 'dd' ? '#cfc7b8' : variant === 'local' ? '#aed9ba' : '#cbdcf5';
+  ctx.fillRect(0, 0, 512, 128);
+
+  // Riveted interior metal panel seams
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+  ctx.lineWidth = 2;
+  for (let x = 0; x <= 512; x += 128) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 128);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+  ctx.fillRect(0, 0, 512, 10);
+  ctx.fillRect(0, 114, 512, 14);
+
+  // Subtle fare/safety notice sticker on wall panel
+  ctx.fillStyle = '#fef3c7';
+  ctx.fillRect(156, 26, 200, 62);
+  ctx.strokeStyle = variant === 'dd' ? '#991b1b' : '#0369a1';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(156, 26, 200, 62);
+  ctx.fillStyle = '#111827';
+  ctx.font = 'bold 16px "Hind Siliguri", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(
+    variant === 'local' ? 'ভাড়া: যশোর - চুড়ামনকাটি ২০৳' : 'যবিপ্রবি পরিবহন · শৃঙ্খলা বজায় রাখুন',
+    256,
+    46
+  );
+  ctx.fillStyle = '#b91c1c';
+  ctx.font = 'bold 13px "Hind Siliguri", sans-serif';
+  ctx.fillText('ধূমপান নিষেধ · সাবধানে নামুন', 256, 72);
+
+  const tex = finalizeColorTexture(c, 3, 1);
+  cachedInteriorTex[key] = tex;
+  return tex;
+}
+
+export function getBusCurtainTexture(variant: 'blue' | 'dd' | 'local'): THREE.CanvasTexture {
+  const key = `bus_curtain_${variant}`;
+  if (cachedInteriorTex[key]) return cachedInteriorTex[key];
+
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+
+  const mainCol = variant === 'dd' ? '#991b1b' : variant === 'local' ? '#166534' : '#1d4ed8';
+  const foldDark = variant === 'dd' ? '#5c0e13' : variant === 'local' ? '#0d3b1e' : '#1e3a8a';
+  const foldHi = variant === 'dd' ? '#dc2626' : variant === 'local' ? '#22c55e' : '#3b82f6';
+
+  ctx.fillStyle = mainCol;
+  ctx.fillRect(0, 0, 64, 128);
+  for (let x = 0; x < 64; x += 16) {
+    ctx.fillStyle = foldHi;
+    ctx.fillRect(x + 2, 0, 6, 128);
+    ctx.fillStyle = foldDark;
+    ctx.fillRect(x + 10, 0, 5, 128);
+  }
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 118, 64, 10);
+
+  const tex = finalizeColorTexture(c);
+  cachedInteriorTex[key] = tex;
+  return tex;
+}
+
+export function getBurlapSackTexture(): THREE.CanvasTexture {
+  const key = 'burlap_sack';
+  if (cachedInteriorTex[key]) return cachedInteriorTex[key];
+
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#c5b18e';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 4) {
+    ctx.fillStyle = y % 8 === 0 ? 'rgba(92, 68, 38, 0.22)' : 'rgba(255, 250, 235, 0.14)';
+    ctx.fillRect(0, y, 128, 2);
+  }
+  for (let x = 0; x < 128; x += 4) {
+    ctx.fillStyle = 'rgba(72, 52, 28, 0.16)';
+    ctx.fillRect(x, 0, 2, 128);
+  }
+  // Red stencil stripe on rice/grain sack
+  ctx.fillStyle = '#b91c1c';
+  ctx.fillRect(0, 52, 128, 8);
+  ctx.fillStyle = '#15803d';
+  ctx.fillRect(0, 64, 128, 6);
+
+  const tex = finalizeColorTexture(c);
+  cachedInteriorTex[key] = tex;
   return tex;
 }
