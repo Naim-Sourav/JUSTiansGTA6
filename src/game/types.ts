@@ -24,6 +24,20 @@ export type VehicleKind =
 
 export type EngineSoundProfile = 'electric' | 'moto' | 'cng' | 'car' | 'diesel';
 
+export interface SubHull {
+  offsetX: number;
+  offsetZ: number;
+  halfW: number;
+  halfL: number;
+}
+
+export interface WheelDamageInfo {
+  bentCam: number;
+  bentToe: number;
+  wobbleAmp: number;
+  phaseOffset: number;
+}
+
 export interface DrivableVehicle {
   id: string;
   kind: VehicleKind;
@@ -49,6 +63,7 @@ export interface DrivableVehicle {
   wheelRadius: number;
   halfW: number;
   halfL: number;
+  hulls?: SubHull[];
   camY: number;
   camDist: number;
   driverCamY: number;
@@ -80,6 +95,7 @@ export interface TrafficEntity {
   value: number;
   halfW: number;
   halfL: number;
+  hulls?: SubHull[];
   lethal: boolean;
   speed: number; // base cruising speed
   cruiseSpeed: number; // dynamically varying target cruise speed
@@ -143,6 +159,19 @@ export interface SpecialPad {
   x: number;
   z: number;
   used: boolean;
+}
+
+export interface FlyingPart {
+  mesh: THREE.Object3D;
+  vx: number;
+  vy: number;
+  vz: number;
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  life: number;
+  maxLife: number;
+  bounces: number;
 }
 
 export interface DebrisParticle {
