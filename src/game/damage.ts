@@ -52,6 +52,8 @@ export interface VehicleDamageZones {
   bumperFrontHang: number; // -1 = left drop, +1 = right drop, 0 = intact
   bumperRearHang: number;
   bumperDragSeverity: number;
+  hitCount: number;
+  lastHitMs: number;
 }
 
 interface DanglingPartEntry {
@@ -170,7 +172,7 @@ export function computeImpactDamage(input: ImpactAssessmentInput): ImpactAssessm
   const shouldScuff = severity >= 0.035 && effectiveSpeed >= 2.2;
   const shouldDent = severity >= 0.075;
   const shouldBreakParts = severity >= 0.21;
-  const shouldShatterGlass = severity >= 0.48 || (normalSpeed > 14 && severity >= 0.34);
+  const shouldShatterGlass = severity >= 0.46 || (normalSpeed > 12.5 && severity >= 0.34);
 
   // Heavy buses/trucks resist being wrecked unless genuinely slammed by heavy momentum or severe repeated hits
   let shouldWreckAI = false;
@@ -575,14 +577,15 @@ export function applyLocalVehicleDent(
     if (
       child.userData?.isDamageDecal ||
       child.userData?.isCrackOverlay ||
-      child.userData?.isLightBeam
+      child.userData?.isLightBeam ||
+      child.userData?.isInterior
     ) {
       return;
     }
     let skipTarget = false;
     let p: THREE.Object3D | null = child;
     while (p && p !== mesh) {
-      if (p.userData?.isWheel || p.userData?.isRider) {
+      if (p.userData?.isWheel || p.userData?.isRider || p.userData?.isInterior) {
         skipTarget = true;
         break;
       }
@@ -710,9 +713,16 @@ export function applyLocalVehicleDent(
       bumperFrontHang: 0,
       bumperRearHang: 0,
       bumperDragSeverity: 0,
+      hitCount: 0,
+      lastHitMs: 0,
     } as VehicleDamageZones;
   }
   const zones = mesh.userData.dmgState as VehicleDamageZones;
+  const nowMs = performance.now();
+  if (sev >= 0.14 && (zones.hitCount === 0 || nowMs - zones.lastHitMs > 420)) {
+    zones.hitCount += 1;
+    zones.lastHitMs = nowMs;
+  }
   const normX = clampedX / Math.max(0.25, halfW);
   const normZ = clampedZ / Math.max(0.25, halfL);
 
@@ -837,21 +847,10 @@ export function applyLocalVehicleDent(
     if (!dp || !part.visible) return;
     const stateVal = (part.userData.brokenState as number) || 0;
 
-    // Glass Cracking -> Shattering
-    if (dp === 'glass_front' && isFrontHit && sev > 0.28) {
-      if (zones.front > 0.95 || sev > 0.72) {
-        part.visible = false;
-        part.userData.brokenState = 2;
-        _tmpVec.setFromMatrixPosition(part.matrixWorld);
-        mesh.worldToLocal(_tmpVec);
-        result.glassBreakPoints.push(_tmpVec.clone());
-        result.events.push('glass_shattered');
-      } else {
-        attachGlassCrackOverlay(part, 0.88);
-        result.events.push('glass_cracked');
-      }
-    } else if (dp === 'glass_rear' && isRearHit && sev > 0.28) {
-      if (zones.rear > 0.95 || sev > 0.72) {
+    // Glass Cracking -> Shattering (opens to real vehicle interior!)
+    if (dp === 'glass_front' && isFrontHit && sev > 0.24) {
+      const alreadyCracked = ((part.userData.crackCount as number) || 0) > 0;
+      if (zones.front > 0.68 || sev >= 0.46 || (alreadyCracked && sev >= 0.32)) {
         part.visible = false;
         part.userData.brokenState = 2;
         _tmpVec.setFromMatrixPosition(part.matrixWorld);
@@ -862,10 +861,24 @@ export function applyLocalVehicleDent(
         attachGlassCrackOverlay(part, 0.86);
         result.events.push('glass_cracked');
       }
+    } else if (dp === 'glass_rear' && isRearHit && sev > 0.24) {
+      const alreadyCracked = ((part.userData.crackCount as number) || 0) > 0;
+      if (zones.rear > 0.68 || sev >= 0.46 || (alreadyCracked && sev >= 0.32)) {
+        part.visible = false;
+        part.userData.brokenState = 2;
+        _tmpVec.setFromMatrixPosition(part.matrixWorld);
+        mesh.worldToLocal(_tmpVec);
+        result.glassBreakPoints.push(_tmpVec.clone());
+        result.events.push('glass_shattered');
+      } else {
+        attachGlassCrackOverlay(part, 0.84);
+        result.events.push('glass_cracked');
+      }
     } else if ((dp === 'glass_left' && isLeftHit) || (dp === 'glass_right' && isRightHit)) {
       const zDmg = dp === 'glass_left' ? zones.left : zones.right;
-      if (sev > 0.26) {
-        if (zDmg > 0.95 || sev > 0.72) {
+      if (sev > 0.23) {
+        const alreadyCracked = ((part.userData.crackCount as number) || 0) > 0;
+        if (zDmg > 0.68 || sev >= 0.46 || (alreadyCracked && sev >= 0.32)) {
           part.visible = false;
           part.userData.brokenState = 2;
           _tmpVec.setFromMatrixPosition(part.matrixWorld);
@@ -873,7 +886,7 @@ export function applyLocalVehicleDent(
           result.glassBreakPoints.push(_tmpVec.clone());
           result.events.push('window_shattered');
         } else {
-          attachGlassCrackOverlay(part, 0.86);
+          attachGlassCrackOverlay(part, 0.84);
           result.events.push('window_cracked');
         }
       }
@@ -979,12 +992,12 @@ export function applyLocalVehicleDent(
     }
 
     // Rickshaw-Specific Parts: হাতল (Handlebar) & হুদ (Canopy Hood) & Backrest
-    else if (dp === 'rickshaw_handle' && isFrontHit && sev > 0.24) {
+    else if (dp === 'rickshaw_handle' && isFrontHit && sev > 0.26 && zones.hitCount >= 2) {
       part.userData.brokenState = 1;
       const twistSide = clampedX >= 0 ? 1 : -1;
-      part.rotation.z = twistSide * Math.min(0.42, 0.14 + zones.front * 0.22);
-      part.rotation.y = -twistSide * Math.min(0.45, 0.15 + zones.front * 0.24);
-      part.rotation.x = -Math.min(0.28, sev * 0.24);
+      part.rotation.z = twistSide * Math.min(0.32, 0.1 + zones.front * 0.16);
+      part.rotation.y = -twistSide * Math.min(0.34, 0.11 + zones.front * 0.18);
+      part.rotation.x = -Math.min(0.22, sev * 0.18);
       result.events.push('handle_bent');
     } else if (dp === 'rickshaw_hood' && (isRearHit || isLeftHit || isRightHit || sev > 0.48)) {
       if (zones.rear > 0.92 || sev > 0.74 || zones.left + zones.right > 1.35) {
@@ -1017,9 +1030,9 @@ export function applyLocalVehicleDent(
     }
 
     // Motorcycle-Specific Parts: Handlebar & Exhaust
-    else if (dp === 'moto_handle' && isFrontHit && sev > 0.24) {
-      part.rotation.y = (clampedX >= 0 ? -1 : 1) * (0.2 + sev * 0.28);
-      part.rotation.x = 0.15;
+    else if (dp === 'moto_handle' && isFrontHit && sev > 0.26 && zones.hitCount >= 2) {
+      part.rotation.y = (clampedX >= 0 ? -1 : 1) * (0.14 + sev * 0.2);
+      part.rotation.x = 0.12;
       result.events.push('handle_bent');
     } else if (dp === 'moto_exhaust' && (isRightHit || isRearHit) && sev > 0.3) {
       if (sev > 0.65 || zones.right + zones.rear > 0.95) {
@@ -1058,9 +1071,9 @@ export function applyLocalVehicleDent(
     }
   });
 
-  // 6. Wheel Bending & Abnormal Wobble (টায়ার বেঁকে অস্বাভাবিক ভাবে চলা)
+  // 6. Wheel Bending & Abnormal Wobble — only after repeated collisions (never on first crash!)
   const wheels = mesh.userData?.wheels as THREE.Group[] | undefined;
-  if (wheels && wheels.length > 0 && sev >= 0.25) {
+  if (wheels && wheels.length > 0 && sev >= 0.26 && zones.hitCount >= 2) {
     const wheelReach = halfL > 3.0 ? 1.75 : 1.25;
     let bentAnyWheel = false;
     for (let i = 0; i < wheels.length; i++) {
@@ -1069,7 +1082,7 @@ export function applyLocalVehicleDent(
       if (distToWheel < wheelReach) {
         const proximity = 1 - distToWheel / wheelReach;
         const hitStrength = sev * (0.45 + proximity * 0.55);
-        if (hitStrength > 0.22) {
+        if (hitStrength > 0.25) {
           const prev = (w.userData.damage as WheelDamageInfo | null) || {
             bentCam: 0,
             bentToe: 0,
@@ -1078,14 +1091,14 @@ export function applyLocalVehicleDent(
           };
           const sideSign = w.position.x !== 0 ? Math.sign(w.position.x) : clampedX >= 0 ? 1 : -1;
           prev.bentCam = Math.max(
-            -0.38,
-            Math.min(0.38, prev.bentCam - sideSign * hitStrength * 0.28)
+            -0.34,
+            Math.min(0.34, prev.bentCam - sideSign * hitStrength * 0.24)
           );
           prev.bentToe = Math.max(
-            -0.28,
-            Math.min(0.28, prev.bentToe + (_inwardDir.x >= 0 ? 1 : -1) * hitStrength * 0.18)
+            -0.2,
+            Math.min(0.2, prev.bentToe + (_inwardDir.x >= 0 ? 1 : -1) * hitStrength * 0.14)
           );
-          prev.wobbleAmp = Math.min(0.32, prev.wobbleAmp + hitStrength * 0.22);
+          prev.wobbleAmp = Math.min(0.28, prev.wobbleAmp + hitStrength * 0.18);
           w.userData.damage = prev;
           bentAnyWheel = true;
         }
@@ -1154,22 +1167,27 @@ export function computeVehicleHandlingEffects(
   }
 
   const zones = mesh.userData?.dmgState as VehicleDamageZones | null | undefined;
+  const hitCount = zones?.hitCount ?? 0;
+  const maxZoneDamage = zones ? Math.max(zones.front, zones.rear, zones.left, zones.right) : 0;
+  const totalZoneDamage = zones ? zones.front + zones.rear + zones.left + zones.right : 0;
+  const handlingCompromised =
+    hitCount >= 2 &&
+    (damagedWheelCount > 0 || maxZoneDamage >= 0.85 || totalZoneDamage >= 1.35 || hitCount >= 3);
+
   let bumperPull = 0;
   let hangingBumperDrag = 0;
-  if (zones) {
-    // Hanging front bumper drags on the struck corner, pulling the nose toward that side!
+  if (zones && handlingCompromised) {
     if (zones.bumperFrontHang !== 0) {
-      bumperPull += -zones.bumperFrontHang * (0.14 + zones.bumperDragSeverity * 0.22);
-      hangingBumperDrag += 0.045 + zones.bumperDragSeverity * 0.06;
+      bumperPull += -zones.bumperFrontHang * (0.05 + zones.bumperDragSeverity * 0.08);
+      hangingBumperDrag += 0.025 + zones.bumperDragSeverity * 0.035;
     }
     if (zones.bumperRearHang !== 0) {
-      bumperPull += -zones.bumperRearHang * 0.06;
-      hangingBumperDrag += 0.025 + zones.bumperDragSeverity * 0.03;
+      bumperPull += -zones.bumperRearHang * 0.025;
+      hangingBumperDrag += 0.012 + zones.bumperDragSeverity * 0.02;
     }
-    // Uneven front corner crush adds subtle chassis alignment drift
-    if (zones.front > 0.22) {
+    if (zones.front > 0.55) {
       const sideAsym = Math.max(-1, Math.min(1, zones.left - zones.right));
-      bumperPull += sideAsym * Math.min(0.18, zones.front * 0.14);
+      bumperPull += sideAsym * Math.min(0.08, (zones.front - 0.5) * 0.08);
     }
   }
 
@@ -1196,22 +1214,32 @@ export function computeVehicleHandlingEffects(
   const speedMag = Math.abs(speed);
   const speedEngage = Math.min(1, speedMag / 5.5);
 
-  out.steerPull = (wheelToePull * 0.92 + handlePull + bumperPull) * speedEngage;
-  out.steerWobble =
-    (wheelWobble > 0 ? Math.sin(distance * 2.2) * wheelWobble * 0.44 : 0) * speedEngage +
-    (hangingBumperDrag > 0 ? Math.sin(distance * 3.8) * hangingBumperDrag * 0.55 : 0) * speedEngage;
-  out.heaveShake =
-    (wheelWobble > 0 && speedMag > 1.5
-      ? Math.sin(distance * 3.1) * Math.min(1.6, wheelWobble * 3.4) * Math.min(1, speedMag / 10)
-      : 0) +
-    (hangingBumperDrag > 0 && speedMag > 4.0
-      ? Math.sin(distance * 5.2) * hangingBumperDrag * 4.5
-      : 0);
-  out.rollBias = Math.max(-0.045, Math.min(0.045, wheelCamSum * 0.08));
-  out.gripMultiplier = Math.max(0.62, 1 - Math.min(0.32, wheelWobble * 0.46) - hangingBumperDrag * 0.45);
-  out.maxSpeedMultiplier = Math.max(0.76, 1 - hangingBumperDrag - Math.min(0.14, wheelWobble * 0.24));
+  if (!handlingCompromised) {
+    out.steerPull = 0;
+    out.steerWobble = 0;
+    out.heaveShake = 0;
+    out.rollBias = 0;
+    out.gripMultiplier = 1;
+    out.maxSpeedMultiplier = 1;
+  } else {
+    const rawPull = (wheelToePull * 0.52 + handlePull * 0.45 + bumperPull) * speedEngage;
+    out.steerPull = Math.max(-0.14, Math.min(0.14, rawPull));
+    out.steerWobble =
+      (wheelWobble > 0 ? Math.sin(distance * 2.2) * wheelWobble * 0.24 : 0) * speedEngage +
+      (hangingBumperDrag > 0 ? Math.sin(distance * 3.8) * hangingBumperDrag * 0.32 : 0) * speedEngage;
+    out.heaveShake =
+      (wheelWobble > 0 && speedMag > 1.5
+        ? Math.sin(distance * 3.1) * Math.min(1.1, wheelWobble * 2.4) * Math.min(1, speedMag / 10)
+        : 0) +
+      (hangingBumperDrag > 0 && speedMag > 4.0
+        ? Math.sin(distance * 5.2) * hangingBumperDrag * 3.2
+        : 0);
+    out.rollBias = Math.max(-0.032, Math.min(0.032, wheelCamSum * 0.055));
+    out.gripMultiplier = Math.max(0.82, 1 - Math.min(0.16, wheelWobble * 0.25) - hangingBumperDrag * 0.28);
+    out.maxSpeedMultiplier = Math.max(0.88, 1 - hangingBumperDrag * 0.85 - Math.min(0.08, wheelWobble * 0.14));
+  }
   out.headlightFactor = headlightFactor;
-  out.hangingBumperDrag = hangingBumperDrag;
+  out.hangingBumperDrag = handlingCompromised ? hangingBumperDrag : 0;
   out.damagedWheelCount = damagedWheelCount;
   out.brokenHeadlightCount = brokenHeadlightCount;
 

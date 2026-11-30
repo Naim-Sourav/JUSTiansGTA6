@@ -191,16 +191,11 @@ export function createJustBlueBusWindshieldTexture(busName: string): THREE.Canva
   const ctx = c.getContext('2d')!;
 
   const g = ctx.createLinearGradient(0, 0, 0, 384);
-  g.addColorStop(0, '#0f2736');
-  g.addColorStop(0.35, '#1e3a4c');
-  g.addColorStop(1, '#111827');
+  g.addColorStop(0, 'rgba(15, 39, 54, 0.84)');
+  g.addColorStop(0.35, 'rgba(30, 58, 76, 0.56)');
+  g.addColorStop(1, 'rgba(17, 24, 39, 0.64)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 512, 384);
-
-  ctx.fillStyle = 'rgba(185, 28, 28, 0.26)';
-  ctx.fillRect(85, 235, 140, 110);
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
-  ctx.fillRect(280, 240, 145, 105);
 
   ctx.fillStyle = '#f8fafc';
   ctx.font = 'bold 31px "Hind Siliguri", sans-serif';
@@ -246,10 +241,12 @@ export function createJustDoubleDeckerSideTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#b91c1c';
   ctx.fillRect(0, 0, 1024, 512);
 
-  ctx.fillStyle = '#111827';
-  ctx.fillRect(28, 22, 968, 118);
-  ctx.strokeStyle = '#475569';
-  ctx.lineWidth = 6;
+  ctx.clearRect(28, 22, 968, 118);
+  ctx.strokeStyle = '#991b1b';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(28, 22, 968, 118);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 7;
   for (let x = 28; x <= 996; x += 96) {
     ctx.beginPath();
     ctx.moveTo(x, 22);
@@ -266,10 +263,12 @@ export function createJustDoubleDeckerSideTexture(): THREE.CanvasTexture {
   ctx.textBaseline = 'middle';
   ctx.fillText('BRTC', 485, 226);
 
-  ctx.fillStyle = '#111827';
-  ctx.fillRect(150, 268, 720, 110);
-  ctx.strokeStyle = '#475569';
-  ctx.lineWidth = 6;
+  ctx.clearRect(150, 268, 720, 110);
+  ctx.strokeStyle = '#991b1b';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(150, 268, 720, 110);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 7;
   for (let x = 150; x <= 870; x += 90) {
     ctx.beginPath();
     ctx.moveTo(x, 268);
@@ -361,9 +360,9 @@ export function createLocalBusWindshieldTexture(busName: string): THREE.CanvasTe
   const ctx = c.getContext('2d')!;
 
   const g = ctx.createLinearGradient(0, 0, 0, 384);
-  g.addColorStop(0, '#0f2736');
-  g.addColorStop(0.45, '#1e3a4c');
-  g.addColorStop(1, '#111827');
+  g.addColorStop(0, 'rgba(15, 39, 54, 0.84)');
+  g.addColorStop(0.45, 'rgba(30, 58, 76, 0.56)');
+  g.addColorStop(1, 'rgba(17, 24, 39, 0.64)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 512, 384);
 

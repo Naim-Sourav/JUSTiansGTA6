@@ -3273,8 +3273,10 @@ export function createBaperRastaEngine(
         }
         dv.z -= zPushDv;
 
-        const impactSpeed = Math.hypot(state.velX, state.velZ);
-        const vn = state.velX * nx + state.velZ * nz;
+        const preImpactVx = state.velX;
+        const preImpactVz = state.velZ;
+        const impactSpeed = Math.hypot(preImpactVx, preImpactVz);
+        const vn = preImpactVx * nx + preImpactVz * nz;
         if (vn < 0) {
           const bounce = playerVehicle ? 0.35 : 0.05;
           const recoil = (1 + bounce) * pShare;
@@ -3286,8 +3288,8 @@ export function createBaperRastaEngine(
 
           if (playerVehicle && impactSpeed > 2.5) {
             const assessD = computeImpactDamage({
-              relVx: state.velX,
-              relVz: state.velZ,
+              relVx: preImpactVx,
+              relVz: preImpactVz,
               nx: -nx,
               nz: -nz,
               hitterMass: pMass,
@@ -3298,8 +3300,8 @@ export function createBaperRastaEngine(
               targetExistingDamage: dv.damageLevel,
             });
             const assessP = computeImpactDamage({
-              relVx: -state.velX,
-              relVz: -state.velZ,
+              relVx: -preImpactVx,
+              relVz: -preImpactVz,
               nx,
               nz,
               hitterMass: dMass,
