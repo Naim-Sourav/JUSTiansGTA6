@@ -18,6 +18,7 @@ import {
 } from './damage';
 import {
   AvatarLimbs,
+  buildBangladeshiTreeMesh,
   buildCar,
   buildCNG,
   buildJustBlueBus,
@@ -28,14 +29,15 @@ import {
   buildPedestrianMesh,
   buildPlayerAvatar,
   buildPlayerRickshaw,
+  buildRoadsideBuildingMesh,
   buildTruck,
+  buildUtilityPoleMesh,
   ROAD_HALF_W,
   updateVehicleDoors,
 } from './models';
 import {
   createBrickFootpathTexture,
   createPatchedAsphaltTexture,
-  createShopSignTexture,
   setTextureAnisotropy,
 } from './textures';
 import type {
@@ -62,7 +64,7 @@ import type {
 } from './types';
 
 // Pre-allocated colors for zero-GC day/night & weather transitions
-const _skyDay = new THREE.Color(0xcfd6dc);
+const _skyDay = new THREE.Color(0xd5dfe8);
 const _skyDusk = new THREE.Color(0xe58d67);
 const _skyNight = new THREE.Color(0x0c1324);
 const _skyDawn = new THREE.Color(0x9ab8d4);
@@ -109,8 +111,10 @@ const SOUND_BOMB_LINES = [
 
 const STORAGE_KEY = 'baper_rasta_jashore_best_loss';
 const SEAT_STORAGE_KEY = 'baper_rasta_seat_offset';
-const LANES_WRONG = [-2.8];
-const LANES_RIGHT = [2.8];
+// Bangladesh Left-Hand Traffic (বামে চলুন):
+// Forward (-Z, heading 0) drives on LEFT (-X); Opposite (+Z, heading π) drives on RIGHT (+X).
+const LANES_FORWARD = [-2.8];
+const LANES_ONCOMING = [2.8];
 
 interface ObstacleBox {
   x: number;
@@ -387,7 +391,7 @@ export function createBaperRastaEngine(
     battery: 100,
     crowdChase: 0,
     speed: 0,
-    playerX: 2.8,
+    playerX: -2.8,
     playerHeading: 0,
     camHeading: 0,
     steerAngle: 0,
@@ -470,8 +474,8 @@ export function createBaperRastaEngine(
 
   const isSoftwareGl = detectSoftwareWebGL();
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xcfd6dc);
-  scene.fog = new THREE.FogExp2(0xcfd6dc, 0.0085);
+  scene.background = new THREE.Color(0xd5dfe8);
+  scene.fog = new THREE.FogExp2(0xd5dfe8, 0.0078);
 
   const initW = mountEl.clientWidth || window.innerWidth;
   const initH = mountEl.clientHeight || window.innerHeight;
@@ -509,12 +513,11 @@ export function createBaperRastaEngine(
   let roadAsphaltTex: THREE.CanvasTexture | null = null;
   let brickFootpathTex: THREE.CanvasTexture | null = null;
   let roadMeshMat: THREE.MeshLambertMaterial | null = null;
-  let lampMat: THREE.MeshBasicMaterial | null = null;
-  let roadLinesGroup = new THREE.Group();
-  const medianBlocks: THREE.Mesh[] = [];
+  const streetLampMats: THREE.MeshBasicMaterial[] = [];
   const streetPoles: THREE.Group[] = [];
   const footpathWalkers: THREE.Group[] = [];
   const roadsideBuildings: THREE.Group[] = [];
+  const roadsideTrees: THREE.Group[] = [];
   let justCampusGroup: THREE.Group | null = null;
 
   let playerGroup: THREE.Group;
@@ -545,10 +548,34 @@ export function createBaperRastaEngine(
 
   const SHIRT_COLS = [0x2563eb, 0xdc2626, 0x16a34a, 0xd97706, 0x7c3aed, 0x0f766e];
 
+  function syncCampusOverlapVisibility(): void {
+    if (!justCampusGroup) return;
+    const campusZ = justCampusGroup.position.z;
+    for (let i = 0; i < roadsideBuildings.length; i++) {
+      const b = roadsideBuildings[i];
+      const relLx = b.position.z - campusZ;
+      b.visible =
+        b.userData.side === 1 ? relLx < -260 || relLx > 72 : relLx < -252 || relLx > 36;
+    }
+    for (let i = 0; i < roadsideTrees.length; i++) {
+      const t = roadsideTrees[i];
+      const relLx = t.position.z - campusZ;
+      t.visible =
+        t.userData.side === 1 ? relLx < -256 || relLx > 70 : relLx < -248 || relLx > 34;
+    }
+    for (let i = 0; i < streetPoles.length; i++) {
+      const p = streetPoles[i];
+      if (p.userData.side === 1) {
+        const relLx = p.position.z - campusZ;
+        p.visible = Math.abs(relLx) > 10.5;
+      }
+    }
+  }
+
   function buildEnvironment(): void {
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(460, 460),
-      new THREE.MeshLambertMaterial({ color: 0x4b6e42 })
+      new THREE.MeshLambertMaterial({ color: 0x596b43 })
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.05;
@@ -569,45 +596,24 @@ export function createBaperRastaEngine(
       scene.add(fp);
     });
 
-    roadLinesGroup = new THREE.Group();
-    const dashMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-    for (let z = -200; z <= 200; z += 8) {
-      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 3.6), dashMat);
-      dash.rotation.x = -Math.PI / 2;
-      dash.position.set(0, 0.03, z);
-      roadLinesGroup.add(dash);
-    }
-    scene.add(roadLinesGroup);
+    // Shadhinota Shorok has no center dashed lines and no raised curb blocks along the asphalt edges;
+    // faded white edge stripes are painted directly onto roadAsphaltTex so the road meets dusty shoulders flush.
 
-    const curbYellow = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
-    const curbBlack = new THREE.MeshLambertMaterial({ color: 0x18181b });
-    for (let i = 0; i < 64; i++) {
-      const z = -226 + i * 4;
-      const mat = i % 2 === 0 ? curbYellow : curbBlack;
-      [-1, 1].forEach((side) => {
-        const curb = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 3.9), mat);
-        curb.position.set(side * (ROAD_HALF_W + 0.16), 0.14, z);
-        scene.add(curb);
-        medianBlocks.push(curb);
-      });
-    }
-
-    const poleMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
-    lampMat = new THREE.MeshBasicMaterial({ color: 0xcbd5e1 });
+    // Bangladeshi concrete electric poles with poster wraps, telecom coils & sagging catenary wires
     for (let i = 0; i < 12; i++) {
       const z = -212 + i * 20;
-      [-1, 1].forEach((side) => {
-        const pGrp = new THREE.Group();
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 6.2, 6), poleMat);
-        post.position.y = 3.1;
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 0.1), poleMat);
-        arm.position.set(-side * 0.72, 6.0, 0);
-        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.12, 0.24), lampMat!);
-        lamp.position.set(-side * 1.35, 5.9, 0);
-        pGrp.add(post, arm, lamp);
-        pGrp.position.set(side * (ROAD_HALF_W + 1.1), 0.24, z);
+      ([-1, 1] as const).forEach((side) => {
+        const { group: pGrp, lampMat: pLampMat } = buildUtilityPoleMesh(
+          side,
+          i * 2 + (side === 1 ? 1 : 0),
+          i % 3 === 0,
+          20
+        );
+        pGrp.position.set(side * (ROAD_HALF_W + 1.35), 0.24, z);
+        pGrp.userData.side = side;
         scene.add(pGrp);
         streetPoles.push(pGrp);
+        streetLampMats.push(pLampMat);
       });
     }
 
@@ -626,52 +632,34 @@ export function createBaperRastaEngine(
       footpathWalkers.push(wGrp);
     }
 
-    const shopSigns: Array<[string, string]> = [
-      ['মামার চায়ের দোকান', '#b91c1c'],
-      ['যশোর ফার্মেসি', '#15803d'],
-      ['যবিপ্রবি ফটোকপি', '#1d4ed8'],
-      ['দেশি টেসলা গ্যারেজ', '#b45309'],
-      ['বিসমিল্লাহ হোটেল', '#7e22ce'],
-      ['চুড়ামনকাটি স্টোর', '#0f766e'],
-    ];
-    const wallPalette = [0xe2e8f0, 0xfde68a, 0xfecaca, 0xbfdbfe, 0xd9f99d, 0xf3e8ff];
+    // Authentic Jashore roadside multi-story commercial buildings & tin stalls
     for (let i = 0; i < 14; i++) {
       const z = -208 + i * 17;
-      [-1, 1].forEach((side, sIdx) => {
-        const bGrp = new THREE.Group();
-        const h = 4.2 + ((i * 3 + sIdx) % 4) * 1.9;
-        const w = 6.2;
-        const d = 11.5;
-        const wall = new THREE.Mesh(
-          new THREE.BoxGeometry(w, h, d),
-          new THREE.MeshLambertMaterial({ color: wallPalette[(i + sIdx * 2) % wallPalette.length] })
-        );
-        wall.position.y = h / 2;
-        bGrp.add(wall);
-
-        const [signText, signBg] = shopSigns[(i + sIdx * 3) % shopSigns.length];
-        const sign = new THREE.Mesh(
-          new THREE.PlaneGeometry(5.6, 1.35),
-          new THREE.MeshBasicMaterial({ map: createShopSignTexture(signText, signBg) })
-        );
-        sign.position.set(-side * (w / 2 + 0.06), 3.1, 0);
-        sign.rotation.y = side === 1 ? -Math.PI / 2 : Math.PI / 2;
-        bGrp.add(sign);
-
-        bGrp.position.set(side * (ROAD_HALF_W + 8.6), 0.24, z);
+      ([-1, 1] as const).forEach((side, sIdx) => {
+        const bGrp = buildRoadsideBuildingMesh(i + sIdx * 2, side);
+        bGrp.position.set(side * (ROAD_HALF_W + 8.2), 0.24, z);
         bGrp.userData.side = side;
         scene.add(bGrp);
         roadsideBuildings.push(bGrp);
       });
     }
 
+    // Roadside Krishnochura, Rain Trees & Palms outside the JUST gate/opposite row zone
+    const treeVariants = ['krishnochura', 'raintree', 'palm'] as const;
+    for (let i = 0; i < 10; i++) {
+      const z = -210 + i * 24;
+      ([-1, 1] as const).forEach((side, sIdx) => {
+        const variant = treeVariants[(i + sIdx) % treeVariants.length];
+        const tMesh = buildBangladeshiTreeMesh(variant, 0.95 + ((i + sIdx) % 3) * 0.1);
+        tMesh.position.set(side * (ROAD_HALF_W + 4.4), 0.24, z + (side === 1 ? 6 : 0));
+        tMesh.userData.side = side;
+        scene.add(tMesh);
+        roadsideTrees.push(tMesh);
+      });
+    }
+
     justCampusGroup = buildJustUniversityGate(scene);
-    roadsideBuildings.forEach((b) => {
-      if (justCampusGroup && b.userData.side === 1) {
-        const relLx = b.position.z - justCampusGroup.position.z;
-        b.visible = relLx < -136 || relLx > 78;
-      }
-    });
+    syncCampusOverlapVisibility();
   }
 
   function createDrivableVehicles(): void {
@@ -688,7 +676,7 @@ export function createBaperRastaEngine(
       soundProfile: 'electric',
       name: 'দেশি টেসলা',
       mesh: playerGroup,
-      x: 2.8,
+      x: -2.8,
       z: 0,
       heading: 0,
       maxSpeed: 22.5,
@@ -1229,11 +1217,11 @@ export function createBaperRastaEngine(
   }
 
   function spawnSpecialPad(): void {
-    const needCharge = state.battery < 55 || state.crowdChase < 30;
+    const needCharge = state.battery < 65 || state.crowdChase < 30;
     const kind = needCharge ? 'charge' : 'bribe';
     const padX = kind === 'charge' ? -(ROAD_HALF_W - 1.55) : ROAD_HALF_W - 1.55;
     const facingForward = Math.cos(state.playerHeading) >= 0;
-    const padZ = facingForward ? -160 : 160;
+    const padZ = facingForward ? -135 : 135;
 
     const pGrp = new THREE.Group();
     const padCol = kind === 'charge' ? 0xfacc15 : 0xff2e93;
@@ -1343,7 +1331,7 @@ export function createBaperRastaEngine(
     const isAlleyEvent = eventMode === 'alley';
     const isWrongLane = isAlleyEvent ? Math.random() < 0.45 : Math.random() < 0.5;
     const dir = isWrongLane ? 1 : -1;
-    const laneSign = isWrongLane ? -1 : 1;
+    const laneSign = isWrongLane ? 1 : -1;
 
     let spawnZ = facingForward ? -168 : 168;
     if (isAlleyEvent) {
@@ -1352,7 +1340,7 @@ export function createBaperRastaEngine(
       spawnZ = facingForward ? -115 - Math.random() * 35 : 115 + Math.random() * 35;
     }
 
-    let x = isWrongLane ? LANES_WRONG[0] : LANES_RIGHT[0];
+    let x = isWrongLane ? LANES_ONCOMING[0] : LANES_FORWARD[0];
     if (isAlleyEvent) {
       x = laneSign * (ROAD_HALF_W + 1.25);
     }
@@ -1509,7 +1497,7 @@ export function createBaperRastaEngine(
       mass = isDD ? 6.5 : 4.5;
       wheelRadius = isDD ? 0.56 : 0.55;
       passengerCount = 4;
-      isCampusTurnBus = !isWrongLane && Math.random() < 0.55;
+      isCampusTurnBus = Math.random() < (isWrongLane ? 0.42 : 0.55);
     } else {
       type = 'truck';
       mesh = buildTruck();
@@ -1542,7 +1530,7 @@ export function createBaperRastaEngine(
     attachTrafficLightRig(mesh, halfW, halfL);
 
     const initHeading = isAlleyEvent
-      ? (isWrongLane ? Math.PI : 0) + laneSign * 0.42 * dir
+      ? (isWrongLane ? Math.PI : 0) - 0.42
       : isWrongLane
         ? Math.PI
         : 0;
@@ -2172,7 +2160,7 @@ export function createBaperRastaEngine(
     obstacles: ObstacleBox[]
   ): void {
     const dir = e.isWrongLane ? 1 : -1; // +1 moves +Z, -1 moves -Z
-    const laneSign = e.isWrongLane ? -1 : 1;
+    const laneSign = e.isWrongLane ? 1 : -1;
     const homeLaneX =
       e.type === 'moto'
         ? laneSign * (e.speed > 26 ? 1.55 : 3.75)
@@ -2226,13 +2214,13 @@ export function createBaperRastaEngine(
       if (e.stopTimer > 0) {
         e.stopTimer -= dt;
         e.currentSpeed = Math.max(0, e.currentSpeed - 22 * dt);
-        e.signalSide = e.isWrongLane ? -1 : 1;
+        e.signalSide = -1;
         busStoppingForPassenger = true;
         if (e.stopTimer <= 0) {
           e.pickupCooldown = 9.0;
         }
       } else if (e.pickupCooldown <= 0) {
-        const busSide: -1 | 1 = e.isWrongLane ? -1 : 1;
+        const busSide: -1 | 1 = laneSign;
         const busPickupSideX = busSide * (ROAD_HALF_W - e.halfW - 0.35);
         let bestWp: WaitingPassenger | null = null;
         let bestAhead = 28;
@@ -2259,7 +2247,7 @@ export function createBaperRastaEngine(
             evaluateSafeMergeCandidate(e, busPickupSideX, dir, homeLaneX, obstacles, false, null).safe;
           if (canPullIn) {
             e.targetX = busPickupSideX;
-            e.signalSide = bestWp.side;
+            e.signalSide = -1;
             busStoppingForPassenger = true;
             if (Math.abs(bestAhead) < 4.8 && Math.abs(e.x - busPickupSideX) < 1.35) {
               e.stopTimer = 2.1;
@@ -2270,12 +2258,12 @@ export function createBaperRastaEngine(
           }
         }
       }
-    } else if (e.type === 'bus' && justCampusGroup && !e.isWrongLane && !e.campusStopDone) {
+    } else if (e.type === 'bus' && justCampusGroup && !e.campusStopDone) {
       const gateZ = justCampusGroup.position.z - 4.5;
       const relGateAhead = (gateZ - e.z) * dir;
       if (relGateAhead > -4 && relGateAhead < 32) {
-        e.signalSide = 1;
         if (e.isCampusTurnBus && relGateAhead < 7.5) {
+          e.signalSide = e.isWrongLane ? -1 : 1;
           busTurningIntoCampus = true;
           e.targetX = ROAD_HALF_W + 12.5;
           busStoppingForPassenger = true;
@@ -2284,7 +2272,8 @@ export function createBaperRastaEngine(
             e.campusStopDone = true;
           }
         } else {
-          e.targetX = ROAD_HALF_W - e.halfW - 0.2;
+          e.signalSide = -1;
+          e.targetX = laneSign * (ROAD_HALF_W - e.halfW - 0.2);
           busStoppingForPassenger = true;
           if (Math.abs(relGateAhead) < 3.2 && e.stopTimer <= 0) {
             e.stopTimer = 2.4;
@@ -2385,7 +2374,7 @@ export function createBaperRastaEngine(
           if (other === e || other.damaged || other.lethal || other.isVip) continue;
           const relOther = (other.z - e.z) * dir;
           if (relOther > 2 && relOther < 32 && Math.abs(other.x - e.x) < 2.6) {
-            const otherSideSign = other.isWrongLane ? -1 : 1;
+            const otherSideSign = other.isWrongLane ? 1 : -1;
             other.yieldTimer = 1.6;
             other.targetX = otherSideSign * (ROAD_HALF_W - other.halfW - 0.25);
           }
@@ -3401,12 +3390,6 @@ export function createBaperRastaEngine(
   function shiftWorldZ(dz: number, excludeVehicle: DrivableVehicle | null): void {
     if (roadAsphaltTex) roadAsphaltTex.offset.y += dz * (10 / 320);
     if (brickFootpathTex) brickFootpathTex.offset.y += dz * (16 / 320);
-    roadLinesGroup.position.z = ((roadLinesGroup.position.z + dz) % 8 + 8) % 8;
-    medianBlocks.forEach((m) => {
-      m.position.z += dz;
-      if (m.position.z > 30) m.position.z -= 256;
-      else if (m.position.z < -226) m.position.z += 256;
-    });
     streetPoles.forEach((p) => {
       p.position.z += dz;
       if (p.position.z > 28) p.position.z -= 240;
@@ -3421,14 +3404,16 @@ export function createBaperRastaEngine(
       b.position.z += dz;
       if (b.position.z > 30) b.position.z -= 238;
       else if (b.position.z < -208) b.position.z += 238;
-      if (justCampusGroup && b.userData.side === 1) {
-        const relLx = b.position.z - justCampusGroup.position.z;
-        b.visible = relLx < -136 || relLx > 78;
-      }
+    });
+    roadsideTrees.forEach((t) => {
+      t.position.z += dz;
+      if (t.position.z > 30) t.position.z -= 240;
+      else if (t.position.z < -210) t.position.z += 240;
     });
     if (justCampusGroup) {
       justCampusGroup.position.z += dz;
     }
+    syncCampusOverlapVisibility();
     trafficEntities.forEach((e) => {
       e.z += dz;
       e.mesh.position.z += dz;
@@ -3675,8 +3660,9 @@ export function createBaperRastaEngine(
   }
 
   function isDrivingWrongWay(): boolean {
+    if (state.playerX > ROAD_HALF_W + 1.5) return false;
     const facingForward = Math.cos(state.playerHeading) >= 0;
-    return facingForward ? state.playerX < -0.5 : state.playerX > 0.5;
+    return facingForward ? state.playerX > 0.5 : state.playerX < -0.5;
   }
 
   function computeGuidanceText(): string | null {
@@ -4057,7 +4043,7 @@ export function createBaperRastaEngine(
     state.battery = 100;
     state.crowdChase = 0;
     state.speed = 0;
-    state.playerX = 2.8;
+    state.playerX = -2.8;
     state.playerHeading = 0;
     state.camHeading = 0;
     state.orbitYaw = 0;
@@ -4105,6 +4091,7 @@ export function createBaperRastaEngine(
     activeVehicleBeam.visible = false;
 
     if (justCampusGroup) justCampusGroup.position.z = -34;
+    syncCampusOverlapVisibility();
     createDrivableVehicles();
 
     // Seed initial waiting passengers along the roadside
@@ -4403,7 +4390,7 @@ export function createBaperRastaEngine(
       if (state.autoDriverEnabled && !state.boardingAnim) {
         const goingForward = Math.cos(state.playerHeading) >= 0;
         const desiredHeading = goingForward ? 0 : Math.PI;
-        const laneX = goingForward ? LANES_RIGHT[0] : LANES_WRONG[0];
+        const laneX = goingForward ? LANES_FORWARD[0] : LANES_ONCOMING[0];
         const dirSign = goingForward ? -1 : 1; // forward is -Z when heading ~ 0
 
         // Scan ahead for traffic to brake smoothly
@@ -4571,7 +4558,7 @@ export function createBaperRastaEngine(
           boostTop,
           forwardVel + v.accel * boostTorque * shiftClutchMult * (0.45 + 0.75 * speedRatio) * dt
         );
-        if (v.usesBattery) state.battery -= 8.5 * dt;
+        if (v.usesBattery) state.battery = Math.max(0, state.battery - 1.85 * dt);
       } else if (gasAmount > 0.08 && canRun) {
         if (forwardVel < -0.5) {
           forwardVel = Math.min(0, forwardVel + v.brakeForce * gasAmount * dt);
@@ -4706,7 +4693,8 @@ export function createBaperRastaEngine(
     const insideCampus = state.playerX > ROAD_HALF_W + 4.2;
 
     if (v && v.usesBattery && absSpeed > 0.4) {
-      const drainRate = insideCampus ? 0.55 : 2.1;
+      const speedFactor = Math.min(1.25, 0.55 + absSpeed / Math.max(10, v.maxSpeed));
+      const drainRate = (insideCampus ? 0.18 : 0.38) * speedFactor;
       state.battery = Math.max(0, state.battery - drainRate * dt);
       if (state.battery <= 0 && absSpeed < 0.8) {
         triggerGameOver('battery');
@@ -4962,12 +4950,6 @@ export function createBaperRastaEngine(
     if (roadAsphaltTex) roadAsphaltTex.offset.y += scrollZ * (10 / 320);
     if (brickFootpathTex) brickFootpathTex.offset.y += scrollZ * (16 / 320);
 
-    roadLinesGroup.position.z = ((roadLinesGroup.position.z + scrollZ) % 8 + 8) % 8;
-    medianBlocks.forEach((m) => {
-      m.position.z += scrollZ;
-      if (m.position.z > 30) m.position.z -= 256;
-      else if (m.position.z < -226) m.position.z += 256;
-    });
     streetPoles.forEach((p) => {
       p.position.z += scrollZ;
       if (p.position.z > 28) p.position.z -= 240;
@@ -4995,14 +4977,16 @@ export function createBaperRastaEngine(
       b.position.z += scrollZ;
       if (b.position.z > 30) b.position.z -= 238;
       else if (b.position.z < -208) b.position.z += 238;
-      if (justCampusGroup && b.userData.side === 1) {
-        const relLx = b.position.z - justCampusGroup.position.z;
-        b.visible = relLx < -136 || relLx > 78;
-      }
+    });
+    roadsideTrees.forEach((t) => {
+      t.position.z += scrollZ;
+      if (t.position.z > 30) t.position.z -= 240;
+      else if (t.position.z < -210) t.position.z += 240;
     });
     if (justCampusGroup) {
       justCampusGroup.position.z += scrollZ;
     }
+    syncCampusOverlapVisibility();
     drivableVehicles.forEach((dv) => {
       if (dv !== v) {
         dv.z += scrollZ;
@@ -5130,13 +5114,15 @@ export function createBaperRastaEngine(
     dirLight.intensity = (0.92 - nightFactor * 0.62) * rainDim * loadDim + flashBoost;
 
     // Streetlamps turn warm amber at night/dusk/storm, blackout during load-shedding
-    if (lampMat) {
-      if (state.loadSheddingTimer > 0) {
-        lampMat.color.setHex(0x1e293b);
-      } else if (nightFactor > 0.35 || state.rainIntensity > 0.45) {
-        lampMat.color.setHex(0xfef08a);
-      } else {
-        lampMat.color.setHex(0xcbd5e1);
+    if (streetLampMats.length > 0) {
+      const lampHex =
+        state.loadSheddingTimer > 0
+          ? 0x1e293b
+          : nightFactor > 0.35 || state.rainIntensity > 0.45
+            ? 0xfef08a
+            : 0xcbd5e1;
+      for (let i = 0; i < streetLampMats.length; i++) {
+        streetLampMats[i].color.setHex(lampHex);
       }
     }
 
