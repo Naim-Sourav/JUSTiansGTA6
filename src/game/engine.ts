@@ -8,7 +8,9 @@ import {
   applyWheelDamageRotation,
   computeImpactDamage,
   computeVehicleHandlingEffects,
+  createCockpitDamageSnapshot,
   createHandlingEffects,
+  extractCockpitDamageSnapshot,
   getVehicleStrength,
   ImpactDamageResult,
   pickDamageToast,
@@ -99,6 +101,7 @@ const _fpLookQuat = new THREE.Quaternion();
 const _fpLookEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _fpSeatVec = new THREE.Vector3();
 const _fpUp = new THREE.Vector3(0, 1, 0);
+const _cockpitDmg = createCockpitDamageSnapshot();
 
 const SOUND_BOMB_LINES = [
   '📢 রাস্তা কি তোর বাপের?!',
@@ -400,6 +403,9 @@ export function createBaperRastaEngine(
     gear: 0,
     gearShiftTimer: 0,
     rpm: 0,
+    smoothGas: 0,
+    smoothBrake: 0,
+    wasHeavyBraking: false,
     pitch: 0,
     pitchVel: 0,
     roll: 0,
@@ -438,10 +444,18 @@ export function createBaperRastaEngine(
     shakeAmp: 0,
     damageToastCooldown: 0,
     camMode: 0,
+    fpHeadYaw: 0,
+    fpHeadSway: 0,
     orbitDragging: false,
     orbitPointerId: null as number | null,
     orbitYaw: 0,
     orbitPitch: 0,
+    smoothOrbitYaw: 0,
+    smoothOrbitPitch: 0,
+    camZoom: 1,
+    smoothCamZoom: 1,
+    fpZoom: 1,
+    smoothFpZoom: 1,
     lastCamInputTime: 0,
     lastMouseX: 0,
     lastMouseY: 0,
@@ -488,7 +502,7 @@ export function createBaperRastaEngine(
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(initW, initH, false);
   renderer.domElement.style.display = 'block';
   renderer.domElement.style.width = '100%';
@@ -669,7 +683,7 @@ export function createBaperRastaEngine(
     drivableVehicles = [];
     resetVehicleDamage(playerGroup, headlightBeam);
 
-    // 1. Player's Deshi Tesla (realistic ~26-34 km/h rickshaw speed, slower than cars/motos)
+    // 1. Player's Deshi Tesla (realistic ~40 km/h city rickshaw speed in true m/s)
     const tesla: DrivableVehicle = {
       id: 'tesla',
       kind: 'rickshaw',
@@ -679,11 +693,11 @@ export function createBaperRastaEngine(
       x: -2.8,
       z: 0,
       heading: 0,
-      maxSpeed: 22.5,
-      maxReverse: -9.0,
-      accel: 14.5,
-      brakeForce: 34,
-      drag: 8.5,
+      maxSpeed: 11.2,
+      maxReverse: -4.2,
+      accel: 3.4,
+      brakeForce: 9.2,
+      drag: 0.42,
       turnRate: 2.35,
       steerSpeed: 6.0,
       grip: 9.2,
@@ -726,11 +740,11 @@ export function createBaperRastaEngine(
       x: blueX,
       z: blueZ,
       heading: blueHeading,
-      maxSpeed: 39.5,
-      maxReverse: -10.5,
-      accel: 8.6,
-      brakeForce: 30,
-      drag: 5.2,
+      maxSpeed: 23.8,
+      maxReverse: -7.0,
+      accel: 2.5,
+      brakeForce: 9.2,
+      drag: 0.28,
       turnRate: 1.38,
       steerSpeed: 3.4,
       grip: 6.2,
@@ -772,11 +786,11 @@ export function createBaperRastaEngine(
       x: ddX,
       z: ddZ,
       heading: ddHeading,
-      maxSpeed: 34.5,
-      maxReverse: -9.5,
-      accel: 7.4,
-      brakeForce: 26,
-      drag: 4.5,
+      maxSpeed: 20.0,
+      maxReverse: -6.0,
+      accel: 1.9,
+      brakeForce: 7.8,
+      drag: 0.26,
       turnRate: 1.15,
       steerSpeed: 2.8,
       grip: 5.4,
@@ -859,7 +873,9 @@ export function createBaperRastaEngine(
   createDrivableVehicles();
 
   if (!isSoftwareGl) {
+    cockpitManager.setPrewarmVisible(true);
     renderer.compile(scene, camera);
+    cockpitManager.setPrewarmVisible(false);
   }
 
   // -------------------------------------------------------------------------
@@ -1107,90 +1123,16 @@ export function createBaperRastaEngine(
   // -------------------------------------------------------------------------
   // WITNESSES, DISEMBARKING PASSENGERS & WAITING PASSENGERS
   // -------------------------------------------------------------------------
-  function spawnChaser(x: number, z: number, shirtColor: number, speed = 8.4): void {
-    if (chaserAgents.length >= 16) return;
-    const mesh = buildPedestrianMesh(shirtColor, Math.random() < 0.45);
-    const groundY = Math.abs(x) > ROAD_HALF_W ? 0.24 : 0;
-    mesh.position.set(x, groundY, z);
-    scene.add(mesh);
-    chaserAgents.push({
-      mesh,
-      x,
-      z,
-      y: groundY,
-      speed,
-      walkPhase: Math.random() * Math.PI * 2,
-      life: 24,
-    });
-  }
-
   function triggerAccidentWitnessesAndPassengers(
     e: TrafficEntity,
     crashX: number,
     crashZ: number
   ): void {
-    let spawnedAny = false;
-
-    // 1. Check nearby footpath pedestrians who actually WITNESS the accident
-    let witnessesSpawned = 0;
-    for (const w of footpathWalkers) {
-      if (!w.visible) continue;
-      const dist = Math.hypot(w.position.x - crashX, w.position.z - crashZ);
-      if (dist < 26 && witnessesSpawned < 2) {
-        const col = (w.userData.shirtColor as number) || 0xef4444;
-        spawnChaser(w.position.x, w.position.z, col, 8.2 + Math.random() * 1.1);
-        // Hide walker temporarily and recycle further down the road
-        w.position.z += w.position.z < 0 ? -130 : 130;
-        witnessesSpawned++;
-        spawnedAny = true;
-      }
-    }
-
-    // Also nearby waiting passengers who witness a crash right next to them may join the chase
-    for (let i = waitingPassengers.length - 1; i >= 0; i--) {
-      const wp = waitingPassengers[i];
-      if (wp.state !== 'waiting') continue;
-      const dist = Math.hypot(wp.x - crashX, wp.z - crashZ);
-      if (dist < 18 && witnessesSpawned < 3) {
-        spawnChaser(wp.x, wp.z, 0xf97316, 8.6);
-        scene.remove(wp.mesh);
-        waitingPassengers.splice(i, 1);
-        witnessesSpawned++;
-        spawnedAny = true;
-      }
-    }
-
-    // 2. Disembarking passengers / driver from the struck vehicle itself!
-    if (!e.passengersDisembarked) {
-      e.passengersDisembarked = true;
-
-      let exitCount = 1;
-      if (e.type === 'moto') {
-        exitCount = 1;
-        // Hide rider on the bike since they jumped off to chase!
-        e.mesh.children.forEach((c) => {
-          if (c.userData?.isRider) c.visible = false;
-        });
-      } else if (e.type === 'cng' || e.type === 'car' || e.type === 'truck') {
-        exitCount = 2;
-      } else if (e.type === 'local_bus' || e.type === 'bus') {
-        exitCount = Math.min(5, Math.max(2, e.passengerCount));
-      }
-
-      for (let p = 0; p < exitCount; p++) {
-        const sideOffset = (p % 2 === 0 ? -1 : 1) * (e.halfW + 0.55 + p * 0.22);
-        const zOffset = (p - exitCount * 0.5) * 0.7;
-        const px = Math.max(-(ROAD_HALF_W + 2.6), Math.min(ROAD_HALF_W + 2.6, e.x + sideOffset));
-        const pz = e.z + zOffset;
-        const col = SHIRT_COLS[Math.floor(Math.random() * SHIRT_COLS.length)];
-        spawnChaser(px, pz, col, 8.4 + Math.random() * 1.2);
-        spawnedAny = true;
-      }
-    }
-
-    if (spawnedAny) {
-      callbacks.onToast('🏃 যাত্রী ও পথচারীরা ধাওয়া দিচ্ছে!', '#ff8800');
-    }
+    // Crowd chasing temporarily disabled per user request
+    void e;
+    void crashX;
+    void crashZ;
+    return;
   }
 
   function spawnWaitingPassenger(forceZ?: number): void {
@@ -1384,7 +1326,7 @@ export function createBaperRastaEngine(
         halfW = 0.27;
         halfL = 0.90;
         lethal = false;
-        speed = 23 + Math.random() * 5;
+        speed = 13 + Math.random() * 3.5;
         mass = 0.35;
         wheelRadius = 0.34;
         passengerCount = 1;
@@ -1396,7 +1338,7 @@ export function createBaperRastaEngine(
         halfW = 0.71;
         halfL = 1.25;
         lethal = false;
-        speed = 18 + Math.random() * 4;
+        speed = 10.5 + Math.random() * 2.8;
         mass = 0.9;
         wheelRadius = 0.28;
         passengerCount = 2;
@@ -1410,7 +1352,7 @@ export function createBaperRastaEngine(
         halfW = (mesh.userData.halfW as number) || 0.88;
         halfL = (mesh.userData.halfL as number) || 2.08;
         lethal = false;
-        speed = 22;
+        speed = 14;
         mass = 2.0;
         wheelRadius = (mesh.userData.wheelRadius as number) || 0.33;
         passengerCount = 1;
@@ -1422,7 +1364,7 @@ export function createBaperRastaEngine(
         halfW = 0.71;
         halfL = 1.25;
         lethal = false;
-        speed = 18;
+        speed = 11;
         mass = 0.9;
         wheelRadius = 0.28;
         passengerCount = 1;
@@ -1436,7 +1378,7 @@ export function createBaperRastaEngine(
       halfW = 0.27;
       halfL = 0.90;
       lethal = false;
-      speed = 24 + Math.random() * 6;
+      speed = 14 + Math.random() * 4.5;
       mass = 0.35;
       wheelRadius = 0.34;
       passengerCount = 1;
@@ -1448,7 +1390,7 @@ export function createBaperRastaEngine(
       halfW = 0.71;
       halfL = 1.25;
       lethal = false;
-      speed = 18 + Math.random() * 4.5;
+      speed = 10.5 + Math.random() * 3.2;
       mass = 0.9;
       wheelRadius = 0.28;
       passengerCount = 2;
@@ -1461,7 +1403,7 @@ export function createBaperRastaEngine(
       halfW = (mesh.userData.halfW as number) || (isVip ? 0.94 : 0.88);
       halfL = (mesh.userData.halfL as number) || (isVip ? 2.18 : 2.08);
       lethal = false;
-      speed = isVip ? 27 + Math.random() * 5.5 : 22 + Math.random() * 5;
+      speed = isVip ? 17.5 + Math.random() * 4.5 : 14.5 + Math.random() * 3.8;
       mass = isVip ? 2.8 : 2.0;
       wheelRadius = (mesh.userData.wheelRadius as number) || (isVip ? 0.35 : 0.33);
       passengerCount = 2;
@@ -1475,7 +1417,7 @@ export function createBaperRastaEngine(
       halfW = 1.29;
       halfL = 4.10;
       lethal = true;
-      speed = 19 + Math.random() * 4.0;
+      speed = 12.5 + Math.random() * 3.0;
       mass = 4.4;
       wheelRadius = 0.52;
       passengerCount = 3 + Math.floor(Math.random() * 3);
@@ -1493,7 +1435,7 @@ export function createBaperRastaEngine(
       halfW = isDD ? 1.38 : 1.33;
       halfL = isDD ? 4.45 : 4.30;
       lethal = true;
-      speed = isDD ? 17 + Math.random() * 2.2 : 19 + Math.random() * 2.5;
+      speed = isDD ? 11.2 + Math.random() * 2.0 : 13.0 + Math.random() * 2.5;
       mass = isDD ? 6.5 : 4.5;
       wheelRadius = isDD ? 0.56 : 0.55;
       passengerCount = 4;
@@ -1506,7 +1448,7 @@ export function createBaperRastaEngine(
       halfW = 1.22;
       halfL = 3.85;
       lethal = true;
-      speed = 14.5 + Math.random() * 2.8;
+      speed = 10.0 + Math.random() * 2.4;
       mass = 5.4;
       wheelRadius = 0.52;
       passengerCount = 2;
@@ -1546,14 +1488,14 @@ export function createBaperRastaEngine(
         if (Math.abs(other.x - x) < halfW + other.halfW + 0.6) {
           const ahead = (other.z - spawnZ) * dir;
           if (ahead > 0 && ahead < 45) {
-            initCruise = Math.min(initCruise, other.damaged || other.isBrokenDown ? 10 : other.currentSpeed);
+            initCruise = Math.min(initCruise, other.damaged || other.isBrokenDown ? 6 : other.currentSpeed);
           }
         }
       }
     }
 
     const initTargetX = isAlleyEvent ? laneSign * 2.9 : x;
-    const initSpeed = isBrokenDown ? 0 : isAlleyEvent ? 8.5 : initCruise;
+    const initSpeed = isBrokenDown ? 0 : isAlleyEvent ? 6.5 : initCruise;
 
     trafficEntities.push({
       type,
@@ -2163,7 +2105,7 @@ export function createBaperRastaEngine(
     const laneSign = e.isWrongLane ? 1 : -1;
     const homeLaneX =
       e.type === 'moto'
-        ? laneSign * (e.speed > 26 ? 1.55 : 3.75)
+        ? laneSign * (e.speed > 16.5 ? 1.55 : 3.75)
         : e.type === 'cng'
           ? laneSign * 3.35
           : e.type === 'car'
@@ -3332,7 +3274,7 @@ export function createBaperRastaEngine(
               worldDirToLocalXZ(nx, nz, state.playerHeading, _inA);
               playerVehicle.damageLevel = Math.min(
                 1,
-                (playerVehicle.damageLevel || 0) + assessP.severity * 0.3
+                (playerVehicle.damageLevel || 0) + assessP.severity * 0.52
               );
               const pY = Math.abs(state.playerX) > ROAD_HALF_W ? 0.24 : 0;
               const resP = applyLocalVehicleDent(
@@ -3486,11 +3428,11 @@ export function createBaperRastaEngine(
     if (e.type === 'moto') {
       kind = 'moto';
       soundProfile = 'moto';
-      maxSpeed = 38;
-      maxReverse = -6.5;
-      accel = 22;
-      brakeForce = 40;
-      drag = 7.5;
+      maxSpeed = 29.0;
+      maxReverse = -4.5;
+      accel = 5.8;
+      brakeForce = 13.5;
+      drag = 0.45;
       turnRate = 2.6;
       steerSpeed = 6.5;
       grip = 9.6;
@@ -3505,11 +3447,11 @@ export function createBaperRastaEngine(
     } else if (e.type === 'cng') {
       kind = 'cng';
       soundProfile = 'cng';
-      maxSpeed = 28;
-      maxReverse = -9.5;
-      accel = 15.5;
-      brakeForce = 35;
-      drag = 7.8;
+      maxSpeed = 16.8;
+      maxReverse = -5.5;
+      accel = 3.9;
+      brakeForce = 10.2;
+      drag = 0.48;
       turnRate = 2.3;
       steerSpeed = 5.8;
       grip = 8.8;
@@ -3520,11 +3462,11 @@ export function createBaperRastaEngine(
     } else if (e.type === 'car') {
       kind = e.isVip ? 'vip_car' : 'car';
       soundProfile = 'car';
-      maxSpeed = e.isVip ? 47 : 42;
-      maxReverse = -13;
-      accel = e.isVip ? 20 : 18;
-      brakeForce = 44;
-      drag = 6.2;
+      maxSpeed = e.isVip ? 36.5 : 31.5;
+      maxReverse = e.isVip ? -9.0 : -8.0;
+      accel = e.isVip ? 5.8 : 4.9;
+      brakeForce = e.isVip ? 15.5 : 14.0;
+      drag = 0.36;
       turnRate = 1.95;
       steerSpeed = 5.0;
       grip = 8.6;
@@ -3535,11 +3477,11 @@ export function createBaperRastaEngine(
     } else if (e.type === 'local_bus') {
       kind = 'bus_local';
       soundProfile = 'diesel';
-      maxSpeed = 36;
-      maxReverse = -10;
-      accel = 8.2;
-      brakeForce = 29;
-      drag = 5.0;
+      maxSpeed = 21.5;
+      maxReverse = -6.5;
+      accel = 2.2;
+      brakeForce = 8.6;
+      drag = 0.28;
       turnRate = 1.32;
       steerSpeed = 3.2;
       grip = 6.0;
@@ -3556,11 +3498,11 @@ export function createBaperRastaEngine(
       const isDD = e.label.includes('দোতলা');
       kind = isDD ? 'bus_dd' : 'bus_blue';
       soundProfile = 'diesel';
-      maxSpeed = isDD ? 34.5 : 39.5;
-      maxReverse = isDD ? -9.5 : -10.5;
-      accel = isDD ? 7.4 : 8.6;
-      brakeForce = isDD ? 26 : 30;
-      drag = isDD ? 4.5 : 5.2;
+      maxSpeed = isDD ? 20.0 : 23.8;
+      maxReverse = isDD ? -6.0 : -7.0;
+      accel = isDD ? 1.9 : 2.5;
+      brakeForce = isDD ? 7.8 : 9.2;
+      drag = isDD ? 0.26 : 0.28;
       turnRate = isDD ? 1.15 : 1.38;
       steerSpeed = isDD ? 2.8 : 3.4;
       grip = isDD ? 5.4 : 6.2;
@@ -3576,11 +3518,11 @@ export function createBaperRastaEngine(
     } else if (e.type === 'truck') {
       kind = 'truck';
       soundProfile = 'diesel';
-      maxSpeed = 32.5;
-      maxReverse = -9;
-      accel = 7.2;
-      brakeForce = 27;
-      drag = 4.8;
+      maxSpeed = 19.2;
+      maxReverse = -6.0;
+      accel = 2.0;
+      brakeForce = 8.0;
+      drag = 0.27;
       turnRate = 1.25;
       steerSpeed = 3.0;
       grip = 5.8;
@@ -3756,7 +3698,7 @@ export function createBaperRastaEngine(
     const now = performance.now();
     if (!force && now - lastHudEmitMs < 60) return;
     lastHudEmitMs = now;
-    const kmh = Math.round(Math.abs(state.speed) * 1.85);
+    const kmh = Math.round(Math.abs(state.speed) * 3.6);
     const timeInfo = getTimeInfo(state.dayTime);
     const v = state.activeVehicle;
     const seats: VehicleSeat[] = v ? cockpitManager.getSeats(v.kind) : [];
@@ -3764,6 +3706,8 @@ export function createBaperRastaEngine(
       seats.length > 0 ? Math.max(0, Math.min(seats.length - 1, state.activeSeatIndex)) : 0;
     const hasDoor = v ? hasVehicleDoor(v.kind) : false;
     const doorOpen = v ? Boolean(v.mesh.userData.doorTarget) : false;
+    const activeSeat = seats[safeSeatIndex];
+    void activeSeat;
 
     callbacks.onHudUpdate({
       mode: state.mode,
@@ -3870,6 +3814,9 @@ export function createBaperRastaEngine(
     state.gear = 0;
     state.gearShiftTimer = 0;
     state.rpm = 0;
+    state.smoothGas = 0;
+    state.smoothBrake = 0;
+    state.wasHeavyBraking = false;
     state.steerAngle = 0;
     state.pitch = 0;
     state.pitchVel = 0;
@@ -3877,6 +3824,10 @@ export function createBaperRastaEngine(
     state.rollVel = 0;
     state.heave = 0;
     state.heaveVel = 0;
+    state.orbitYaw = 0;
+    state.orbitPitch = 0;
+    state.smoothOrbitYaw = 0;
+    state.smoothOrbitPitch = 0;
 
     playerAvatar.visible = false;
     if (v.kind === 'rickshaw') {
@@ -3939,6 +3890,9 @@ export function createBaperRastaEngine(
     state.gear = 0;
     state.gearShiftTimer = 0;
     state.rpm = 0;
+    state.smoothGas = 0;
+    state.smoothBrake = 0;
+    state.wasHeavyBraking = false;
     state.steerAngle = 0;
     state.pitch = 0;
     state.pitchVel = 0;
@@ -3946,6 +3900,10 @@ export function createBaperRastaEngine(
     state.rollVel = 0;
     state.heave = 0;
     state.heaveVel = 0;
+    state.orbitYaw = 0;
+    state.orbitPitch = 0;
+    state.smoothOrbitYaw = 0;
+    state.smoothOrbitPitch = 0;
     state.playerX = Math.max(-(ROAD_HALF_W + 2.6), v.x + stepX);
     shiftWorldZ(-stepZ, null);
 
@@ -4048,12 +4006,21 @@ export function createBaperRastaEngine(
     state.camHeading = 0;
     state.orbitYaw = 0;
     state.orbitPitch = 0;
+    state.smoothOrbitYaw = 0;
+    state.smoothOrbitPitch = 0;
+    state.camZoom = 1;
+    state.smoothCamZoom = 1;
+    state.fpZoom = 1;
+    state.smoothFpZoom = 1;
     state.steerAngle = 0;
     state.velX = 0;
     state.velZ = 0;
     state.gear = 0;
     state.gearShiftTimer = 0;
     state.rpm = 0;
+    state.smoothGas = 0;
+    state.smoothBrake = 0;
+    state.wasHeavyBraking = false;
     state.pitch = 0;
     state.pitchVel = 0;
     state.roll = 0;
@@ -4121,7 +4088,7 @@ export function createBaperRastaEngine(
   function triggerSoundBomb(): void {
     if (state.mode !== 'PLAYING' || state.bombCooldown > 0) return;
     state.bombCooldown = 2.2;
-    AudioFX.playSoundBomb();
+    AudioFX.playSoundBomb(state.activeVehicle?.kind);
     const line = SOUND_BOMB_LINES[Math.floor(Math.random() * SOUND_BOMB_LINES.length)];
     callbacks.onToast(line, '#ff77cc');
 
@@ -4149,6 +4116,10 @@ export function createBaperRastaEngine(
     state.camMode = (state.camMode + 1) % 3;
     state.orbitYaw = 0;
     state.orbitPitch = 0;
+    state.smoothOrbitYaw = 0;
+    state.smoothOrbitPitch = 0;
+    state.fpHeadYaw = 0;
+    state.fpHeadSway = 0;
     emitHud(true);
   }
 
@@ -4249,6 +4220,8 @@ export function createBaperRastaEngine(
     }
     state.orbitYaw = 0;
     state.orbitPitch = 0;
+    state.smoothOrbitYaw = 0;
+    state.smoothOrbitPitch = 0;
 
     if (seat.isDriver) {
       state.autoDriverEnabled = false;
@@ -4407,9 +4380,9 @@ export function createBaperRastaEngine(
         if (minAheadGap < 10.5) {
           brakeAmount = 0.85;
         } else if (minAheadGap < 22) {
-          gasAmount = Math.abs(state.speed) < 8 ? 0.35 : 0;
+          gasAmount = Math.abs(state.speed) < 5.5 ? 0.35 : 0;
         } else {
-          gasAmount = Math.abs(state.speed) < v.maxSpeed * 0.62 ? 0.72 : 0;
+          gasAmount = Math.abs(state.speed) < v.maxSpeed * 0.72 ? 0.72 : 0;
         }
 
         const latErr = laneX - state.playerX;
@@ -4478,7 +4451,10 @@ export function createBaperRastaEngine(
       const canRun = !v.usesBattery || state.battery > 0;
       const prevForwardVel = forwardVel;
 
-      // Automatic multi-speed gearbox (3-speed electric, 4-speed CNG, 5-speed cars/motos/buses/trucks)
+      // Realistic multi-speed gearbox:
+      // - Upshifts progressively with a distinct clutch shift delay
+      // - Off-gas coasting keeps the current gear & settles smoothly onto that gear's minimum speed
+      // - Downshifts occur when braking (or emergency stall after a heavy crash)
       const numGears = v.kind === 'rickshaw' ? 3 : v.kind === 'cng' ? 4 : 5;
       const upFracs =
         numGears === 3
@@ -4486,18 +4462,37 @@ export function createBaperRastaEngine(
           : numGears === 4
             ? [0, 0.24, 0.48, 0.74, 1.4]
             : [0, 0.19, 0.37, 0.57, 0.78, 1.4];
+      const gearMinFracs =
+        numGears === 3
+          ? [0, 0.14, 0.34, 0.6]
+          : numGears === 4
+            ? [0, 0.1, 0.24, 0.44, 0.64]
+            : [0, 0.08, 0.18, 0.32, 0.5, 0.68];
       const downFracs =
         numGears === 3
-          ? [0, 0, 0.24, 0.54]
+          ? [0, 0, 0.26, 0.56]
           : numGears === 4
-            ? [0, 0, 0.16, 0.38, 0.62]
-            : [0, 0, 0.12, 0.28, 0.46, 0.66];
+            ? [0, 0, 0.18, 0.4, 0.64]
+            : [0, 0, 0.14, 0.3, 0.48, 0.68];
       const gearTorqueTable =
         numGears === 3
-          ? [0, 1.24, 0.96, 0.72]
+          ? [0, 1.15, 0.9, 0.7]
           : numGears === 4
-            ? [0, 1.32, 1.06, 0.82, 0.62]
-            : [0, 1.4, 1.12, 0.86, 0.64, 0.48];
+            ? [0, 1.18, 0.94, 0.74, 0.58]
+            : [0, 1.2, 0.96, 0.76, 0.6, 0.46];
+
+      // Progressive pedal smoothing so gas & brakes never snap instantaneously
+      const gasPressed = gasAmount > 0.06 || boostActive;
+      const targetGas = boostActive ? Math.max(gasAmount, 1) : gasAmount;
+      const gasRamp = targetGas > state.smoothGas ? (v.isHeavy ? 2.2 : 3.4) : 10.0;
+      state.smoothGas += (targetGas - state.smoothGas) * Math.min(1, gasRamp * dt);
+
+      const brakeRamp = brakeAmount > state.smoothBrake ? (v.isHeavy ? 3.0 : 5.2) : 9.0;
+      state.smoothBrake += (brakeAmount - state.smoothBrake) * Math.min(1, brakeRamp * dt);
+
+      const effGas = state.smoothGas;
+      const effBrake = state.smoothBrake;
+      const isBraking = brakeAmount > 0.08 || effBrake > 0.08;
 
       if (state.gearShiftTimer > 0) {
         state.gearShiftTimer = Math.max(0, state.gearShiftTimer - dt);
@@ -4510,7 +4505,7 @@ export function createBaperRastaEngine(
         state.gear = -1;
         state.gearShiftTimer = 0;
         targetRpm = Math.min(0.95, 0.24 + (Math.abs(forwardVel) / Math.max(1, Math.abs(maxReverseSpeed))) * 0.68);
-      } else if (Math.abs(forwardVel) < 0.28 && gasAmount <= 0.08 && !boostActive) {
+      } else if (Math.abs(forwardVel) < 0.28 && !gasPressed && !boostActive) {
         state.gear = 0;
         targetRpm = 0.14;
       } else {
@@ -4519,61 +4514,96 @@ export function createBaperRastaEngine(
 
         if (
           state.gear < numGears &&
+          state.gearShiftTimer <= 0 &&
           fwdRatio >= upFracs[state.gear] &&
-          (gasAmount > 0.12 || boostActive)
+          (gasPressed && effGas > 0.12)
         ) {
           state.gear++;
-          state.gearShiftTimer = v.isHeavy ? 0.26 : 0.14;
+          state.gearShiftTimer = v.isHeavy ? 0.56 : 0.3;
           AudioFX.playGearShift(v.isHeavy);
-        } else {
+        } else if (isBraking) {
           while (state.gear > 1 && fwdRatio < downFracs[state.gear]) {
+            state.gear--;
+          }
+        } else {
+          // Off-gas or cruising: stay locked in current gear unless a severe impact stalls speed way below gear floor
+          while (state.gear > 1 && fwdRatio < (gearMinFracs[state.gear] ?? 0) * 0.5) {
             state.gear--;
           }
         }
 
-        const gFloor = downFracs[state.gear] ?? 0;
+        const gFloor = gearMinFracs[state.gear] ?? 0;
         const gCeil = Math.min(1.18, upFracs[state.gear] ?? 1.0);
         const span = Math.max(0.14, gCeil - gFloor);
         const bandFrac = Math.max(0, Math.min(1, (fwdRatio - gFloor) / span));
-        targetRpm = state.gearShiftTimer > 0 ? 0.4 : 0.22 + bandFrac * 0.76;
+        targetRpm = state.gearShiftTimer > 0 ? 0.32 : 0.22 + bandFrac * 0.74;
       }
 
-      state.rpm += (targetRpm - state.rpm) * Math.min(1, 11 * dt);
+      state.rpm += (targetRpm - state.rpm) * Math.min(1, 9.0 * dt);
 
       const gearIndex = Math.max(1, Math.min(numGears, state.gear || 1));
       const gearTorque = gearTorqueTable[gearIndex] ?? 0.8;
-      const shiftClutchMult = state.gearShiftTimer > 0 ? 0.16 : 1.0;
+      const gearMinSpeed = state.gear >= 1 && canRun ? maxNormalSpeed * (gearMinFracs[gearIndex] ?? 0) : 0;
+      const shiftClutchMult = state.gearShiftTimer > 0 ? 0.05 : 1.0;
+      const wetBrakeMult = 1 - state.rainIntensity * 0.18;
+      const ONE_KMH_PER_SEC = 1 / 3.6; // Real-world inertia coast: ~1 km/h slower per second
 
-      if (brakeAmount > 0.08) {
-        if (forwardVel > 0.6) {
-          forwardVel = Math.max(0, forwardVel - v.brakeForce * brakeAmount * dt);
-        } else if (canRun) {
-          forwardVel = Math.max(maxReverseSpeed * brakeAmount, forwardVel - v.accel * 0.85 * brakeAmount * dt);
-        }
-      } else if (boostActive && (!v.usesBattery || state.battery > 4)) {
-        const boostTop = maxNormalSpeed * 1.24;
-        const speedRatio = Math.max(0.18, 1 - Math.abs(forwardVel) / (boostTop * 1.06));
-        const boostTorque = Math.max(0.68, gearTorque * 1.32);
-        forwardVel = Math.min(
-          boostTop,
-          forwardVel + v.accel * boostTorque * shiftClutchMult * (0.45 + 0.75 * speedRatio) * dt
-        );
-        if (v.usesBattery) state.battery = Math.max(0, state.battery - 1.85 * dt);
-      } else if (gasAmount > 0.08 && canRun) {
-        if (forwardVel < -0.5) {
-          forwardVel = Math.min(0, forwardVel + v.brakeForce * gasAmount * dt);
-        } else {
-          const targetTop = maxNormalSpeed * (0.3 + 0.7 * gasAmount);
-          const speedRatio = Math.max(0.16, 1 - Math.abs(forwardVel) / maxNormalSpeed);
-          forwardVel = Math.min(
-            targetTop,
-            forwardVel + v.accel * gasAmount * gearTorque * shiftClutchMult * (0.42 + 0.78 * speedRatio) * dt
-          );
+      if (isBraking) {
+        if (forwardVel > 0.4) {
+          const speedBrakeCurve = 0.78 + 0.22 * Math.min(1, forwardVel / 14);
+          forwardVel = Math.max(0, forwardVel - v.brakeForce * effBrake * speedBrakeCurve * wetBrakeMult * dt);
+          if (v.isHeavy && forwardVel > 3.5 && effBrake > 0.4) {
+            state.wasHeavyBraking = true;
+          }
+        } else if (canRun && brakeAmount > 0.08) {
+          forwardVel = Math.max(maxReverseSpeed * effBrake, forwardVel - v.accel * 0.78 * effBrake * dt);
         }
       } else {
-        const coastDecel = v.drag * (v.isHeavy ? 0.78 : 0.92) + Math.abs(forwardVel) * 0.11;
-        if (forwardVel > 0) forwardVel = Math.max(0, forwardVel - coastDecel * dt);
-        else if (forwardVel < 0) forwardVel = Math.min(0, forwardVel + coastDecel * dt);
+        if (state.wasHeavyBraking && v.isHeavy) {
+          AudioFX.playAirBrake(0.8);
+          state.wasHeavyBraking = false;
+        }
+        if (boostActive && (!v.usesBattery || state.battery > 4)) {
+          const boostTop = maxNormalSpeed * 1.24;
+          const speedRatio = Math.max(0.16, 1 - Math.abs(forwardVel) / (boostTop * 1.06));
+          const boostTorque = Math.max(0.68, gearTorque * 1.24);
+          const launchSmooth = v.isHeavy ? 0.68 + 0.32 * Math.min(1, Math.max(0, forwardVel) / 3.5) : 1.0;
+          if (forwardVel < boostTop) {
+            forwardVel = Math.min(
+              boostTop,
+              forwardVel + v.accel * effGas * boostTorque * shiftClutchMult * launchSmooth * (0.58 + 0.42 * speedRatio) * dt
+            );
+          }
+          if (v.usesBattery) state.battery = Math.max(0, state.battery - 1.85 * dt);
+        } else if (gasPressed && effGas > 0.06 && canRun) {
+          if (forwardVel < -0.4) {
+            forwardVel = Math.min(0, forwardVel + v.brakeForce * effGas * dt);
+          } else {
+            const targetTop = maxNormalSpeed * (0.28 + 0.72 * effGas);
+            const speedRatio = Math.max(0.14, 1 - Math.abs(forwardVel) / maxNormalSpeed);
+            const launchSmooth = v.isHeavy ? 0.68 + 0.32 * Math.min(1, Math.max(0, forwardVel) / 3.5) : 0.85 + 0.15 * Math.min(1, Math.max(0, forwardVel) / 2.2);
+            if (forwardVel < targetTop) {
+              forwardVel = Math.min(
+                targetTop,
+                forwardVel + v.accel * effGas * gearTorque * shiftClutchMult * launchSmooth * (0.58 + 0.42 * speedRatio) * dt
+              );
+            } else if (forwardVel > gearMinSpeed) {
+              // Never snap speed down on partial throttle; preserve inertia and coast at 1 km/h per second
+              forwardVel = Math.max(gearMinSpeed, forwardVel - ONE_KMH_PER_SEC * dt);
+            }
+          }
+        } else {
+          // Pure inertia coasting when accelerator is released: drops smoothly by 1 km/h per second down to current gear minimum
+          if (forwardVel > gearMinSpeed) {
+            forwardVel = Math.max(gearMinSpeed, forwardVel - ONE_KMH_PER_SEC * dt);
+          } else if (forwardVel > 0 && forwardVel < gearMinSpeed && state.gear >= 1 && canRun) {
+            forwardVel = Math.min(gearMinSpeed, forwardVel + v.accel * 0.25 * dt);
+          } else if (forwardVel > 0 && !canRun) {
+            forwardVel = Math.max(0, forwardVel - ONE_KMH_PER_SEC * dt);
+          } else if (forwardVel < 0) {
+            forwardVel = Math.min(0, forwardVel + ONE_KMH_PER_SEC * 1.8 * dt);
+          }
+        }
       }
 
       longAccel = (forwardVel - prevForwardVel) / Math.max(0.005, dt);
@@ -4672,8 +4702,8 @@ export function createBaperRastaEngine(
       const latVelSlip = Math.max(0, (absLatVel - 1.2) / 3.2);
       const latAccelSlip = sharpCornering ? Math.max(0, (absLatAccel - 10.5) / 20.0) : 0;
       const brakeLockSlip =
-        brakeAmount > 0.65 && forwardVel > 13.0
-          ? Math.min(0.68, ((forwardVel - 13.0) / 14.0) * 0.68)
+        brakeAmount > 0.65 && forwardVel > 8.5
+          ? Math.min(0.68, ((forwardVel - 8.5) / 11.0) * 0.68)
           : 0;
       state.slipIntensity = Math.min(1, Math.max(latVelSlip, latAccelSlip * 0.92, brakeLockSlip));
 
@@ -4685,7 +4715,7 @@ export function createBaperRastaEngine(
         state.exhaustTimer = 0.14;
       }
 
-      AudioFX.updateEngine(speedMag, v, true, state.rpm);
+      AudioFX.updateEngine(speedMag, v, true, state.rpm, effGas);
     }
 
     const absSpeed = Math.abs(state.speed);
@@ -4769,11 +4799,11 @@ export function createBaperRastaEngine(
         if (v.smokeTimer <= 0) {
           const fX = -Math.sin(state.playerHeading);
           const fZ = -Math.cos(state.playerHeading);
-          const hoodOffset = v.isHeavy ? v.halfL * 0.85 : v.halfL * 0.72;
+          const hoodOffset = v.isHeavy ? v.halfL * 0.8 : v.halfL * 0.68;
           const smokeCol = v.damageLevel > 0.72 ? 0x1f2937 : 0xcbd5e1;
           spawnExhaustOrDust(
             state.playerX + fX * hoodOffset,
-            v.mesh.position.y + (v.isHeavy ? 1.55 : 1.05),
+            v.mesh.position.y + (v.isHeavy ? 1.85 : 1.05),
             fZ * hoodOffset,
             smokeCol,
             0.18 + v.damageLevel * 0.22
@@ -4943,7 +4973,7 @@ export function createBaperRastaEngine(
       }
     }
 
-    const targetLag = Math.max(-1.2, Math.min(2.4, state.speed * 0.055));
+    const targetLag = Math.max(-0.9, Math.min(1.8, state.speed * 0.085));
     state.camLag += (targetLag - state.camLag) * Math.min(1, 5 * dt);
 
     state.distance += Math.abs(scrollZ);
@@ -5131,7 +5161,7 @@ export function createBaperRastaEngine(
       _roadTintMix.copy(_roadDryTint).lerp(_roadWetTint, state.rainIntensity * 0.68);
       roadMeshMat.color.copy(_roadTintMix);
     }
-    if (state.rainIntensity > 0.3 && v && absSpeed > 9) {
+    if (state.rainIntensity > 0.3 && v && absSpeed > 5.5) {
       state.rainSplashTimer -= dt;
       if (state.rainSplashTimer <= 0) {
         const bFwdX = -Math.sin(state.playerHeading);
@@ -5377,20 +5407,10 @@ export function createBaperRastaEngine(
       }
     }
 
-    // Crowd Chase meter reflects real proximity of actual chasers!
-    if (closeChasers > 0) {
-      state.crowdChase = Math.min(100, state.crowdChase + (13 + closeChasers * 8) * dt);
-    } else if (nearChasers > 0 && absSpeed < 4.5) {
-      state.crowdChase = Math.min(100, state.crowdChase + 5.5 * dt);
-    } else if (state.crowdChase > 0) {
-      const coolRate = chaserAgents.length === 0 ? 14 : 8;
-      state.crowdChase = Math.max(0, state.crowdChase - coolRate * dt);
-    }
-
-    if (state.crowdChase >= 100) {
-      triggerGameOver('crowd');
-      return;
-    }
+    // Crowd chase disabled per user request
+    void closeChasers;
+    void nearChasers;
+    state.crowdChase = 0;
 
     // Build Obstacle Snapshot for Smart AI Traffic
     const obstacles = buildObstacleList();
@@ -5531,8 +5551,8 @@ export function createBaperRastaEngine(
           e.lethal &&
           !e.damaged &&
           !(v && v.isHeavy) &&
-          impactSpeed > 13.5 &&
-          Math.abs(relVn) > 5.0
+          impactSpeed > 12.5 &&
+          Math.abs(relVn) > 4.5
         ) {
           state.shakeTimer = 0.45;
           state.shakeAmp = 0.65;
@@ -5678,7 +5698,7 @@ export function createBaperRastaEngine(
         if (v && (assessP.shouldScuff || assessP.shouldDent)) {
           worldToLocalXZ(contactX, contactZ, state.playerX, 0, state.playerHeading, _locB);
           worldDirToLocalXZ(-nx, -nz, state.playerHeading, _inB);
-          v.damageLevel = Math.min(1.0, (v.damageLevel || 0) + assessP.severity * 0.34);
+          v.damageLevel = Math.min(1.0, (v.damageLevel || 0) + assessP.severity * 0.55);
           const resP = applyLocalVehicleDent(
             v.mesh,
             _locB.x,
@@ -5865,6 +5885,7 @@ export function createBaperRastaEngine(
   }
 
   function updateCamera(dt: number): void {
+    const safeDt = dt || 0.016;
     const v = state.activeVehicle;
     const isFirstPerson = state.camMode === 2 && state.mode !== 'MENU';
 
@@ -5875,7 +5896,8 @@ export function createBaperRastaEngine(
     }
 
     const nowMs = performance.now();
-    const recenterDelayMs = isFirstPerson ? 3600 : 1600;
+    const nowSec = nowMs * 0.001;
+    const recenterDelayMs = isFirstPerson ? 6500 : 4500;
     if (
       !state.orbitDragging &&
       state.mode === 'PLAYING' &&
@@ -5885,9 +5907,22 @@ export function createBaperRastaEngine(
       let yawErr = -state.orbitYaw;
       while (yawErr > Math.PI) yawErr -= Math.PI * 2;
       while (yawErr < -Math.PI) yawErr += Math.PI * 2;
-      state.orbitYaw += yawErr * Math.min(1, 3.2 * (dt || 0.016));
-      state.orbitPitch += (0 - state.orbitPitch) * Math.min(1, 3.2 * (dt || 0.016));
+      const recenterLerp = 1 - Math.exp(-2.8 * safeDt);
+      state.orbitYaw += yawErr * recenterLerp;
+      state.orbitPitch += (0 - state.orbitPitch) * recenterLerp;
     }
+
+    // Smooth 360-degree angular & zoom interpolation
+    let orbitYawDiff = state.orbitYaw - state.smoothOrbitYaw;
+    while (orbitYawDiff > Math.PI) orbitYawDiff -= Math.PI * 2;
+    while (orbitYawDiff < -Math.PI) orbitYawDiff += Math.PI * 2;
+    const camSmoothLerp = 1 - Math.exp(-15 * safeDt);
+    state.smoothOrbitYaw += orbitYawDiff * camSmoothLerp;
+    while (state.smoothOrbitYaw > Math.PI) state.smoothOrbitYaw -= Math.PI * 2;
+    while (state.smoothOrbitYaw < -Math.PI) state.smoothOrbitYaw += Math.PI * 2;
+    state.smoothOrbitPitch += (state.orbitPitch - state.smoothOrbitPitch) * camSmoothLerp;
+    state.smoothCamZoom += (state.camZoom - state.smoothCamZoom) * (1 - Math.exp(-12 * safeDt));
+    state.smoothFpZoom += (state.fpZoom - state.smoothFpZoom) * (1 - Math.exp(-12 * safeDt));
 
     const shakeX = state.shakeTimer > 0 ? (Math.random() - 0.5) * state.shakeAmp : 0;
     const shakeY = state.shakeTimer > 0 ? (Math.random() - 0.5) * state.shakeAmp : 0;
@@ -5896,12 +5931,13 @@ export function createBaperRastaEngine(
       // Hide exterior shell so zero polygons clip or Z-fight with the interior camera!
       v.mesh.visible = false;
       const speedRatio = Math.abs(state.speed) / (v.maxSpeed || 24);
-      const cockpitPitch = state.pitch * 0.82;
-      const cockpitRoll = v.kind === 'moto' ? state.roll * 0.82 : state.roll * 0.72;
+      const cockpitPitch = state.pitch * 0.8;
+      const cockpitRoll = v.kind === 'moto' ? state.roll * 0.82 : state.roll * 0.68;
       const cockpitY = v.mesh.position.y;
 
       const doorOpenAmt =
         typeof v.mesh.userData?.doorOpen === 'number' ? (v.mesh.userData.doorOpen as number) : 0;
+      const cockpitDamage = extractCockpitDamageSnapshot(v.mesh, v.damageLevel, _cockpitDmg);
 
       const rig = cockpitManager.sync(
         true,
@@ -5915,23 +5951,34 @@ export function createBaperRastaEngine(
         state.steerAngle,
         speedRatio,
         state.rainIntensity,
-        dt || 0.016,
+        safeDt,
         v.passengerCount,
         state.activeSeatIndex,
-        doorOpenAmt
+        doorOpenAmt,
+        cockpitDamage,
+        nowSec
       );
 
-      const portraitFovBoost = camera.aspect < 0.85 ? Math.min(10, (0.85 - camera.aspect) * 24) : 0;
-      const targetFov = 68 + portraitFovBoost + Math.min(7, Math.abs(state.speed) * 0.22);
-      const nextFov = camera.fov + (targetFov - camera.fov) * Math.min(1, 5 * (dt || 0.016));
-      if (Math.abs(nextFov - camera.fov) > 0.28) {
+      const seatIdx = rig ? Math.max(0, Math.min(rig.seats.length - 1, state.activeSeatIndex)) : 0;
+      const activeSeat = rig?.seats[seatIdx];
+      const isDriver = Boolean(!activeSeat || activeSeat.isDriver);
+
+      // Maintain wide natural horizontal FOV (~96°+) + smooth user zoom in/out
+      const minHorizRad = (96 * Math.PI) / 180;
+      const aspectFov =
+        (2 * Math.atan(Math.tan(minHorizRad * 0.5) / Math.max(0.48, camera.aspect)) * 180) /
+        Math.PI;
+      const baseFpFov =
+        Math.max(68, Math.min(86, aspectFov)) + Math.min(3.5, Math.abs(state.speed) * 0.24);
+      const targetFov = Math.max(34, Math.min(96, baseFpFov / state.smoothFpZoom));
+      const fovLerp = 1 - Math.exp(-6.5 * safeDt);
+      const nextFov = camera.fov + (targetFov - camera.fov) * fovLerp;
+      if (Math.abs(nextFov - camera.fov) > 0.08) {
         camera.fov = nextFov;
         camera.updateProjectionMatrix();
       }
 
       if (rig) {
-        const seatIdx = Math.max(0, Math.min(rig.seats.length - 1, state.activeSeatIndex));
-        const activeSeat = rig.seats[seatIdx];
         const baseEyeX = activeSeat ? activeSeat.eyeLocal[0] : rig.eyeLocal.x;
         const baseEyeY = activeSeat ? activeSeat.eyeLocal[1] : rig.eyeLocal.y;
         const baseEyeZ = activeSeat ? activeSeat.eyeLocal[2] : rig.eyeLocal.z;
@@ -5939,29 +5986,35 @@ export function createBaperRastaEngine(
         const baseLookY = activeSeat ? activeSeat.lookLocal[1] : rig.lookLocal.y;
         const baseLookZ = activeSeat ? activeSeat.lookLocal[2] : rig.lookLocal.z;
 
-        // Keep seated occupant inside cab with natural suspension weight and subtle inner-ear horizon lean
-        const camPitch = cockpitPitch * 0.78;
-        const camRoll = v.kind === 'moto' ? cockpitRoll * 0.72 : cockpitRoll * 0.52;
+        // Smooth frame-rate-independent head dynamics (zero jitter, natural look-into-turn)
+        const targetHeadYaw = isDriver
+          ? state.steerAngle * (v.isHeavy ? 0.08 : 0.11) * Math.min(1, Math.abs(state.speed) / 4.5)
+          : 0;
+        const targetHeadSway = -state.roll * 0.09;
+        const headLerp = 1 - Math.exp(-9.5 * safeDt);
+        state.fpHeadYaw += (targetHeadYaw - state.fpHeadYaw) * headLerp;
+        state.fpHeadSway += (targetHeadSway - state.fpHeadSway) * headLerp;
 
-        _fpEuler.set(camPitch, state.playerHeading, camRoll, 'YXZ');
+        const camRoll = v.kind === 'moto' ? cockpitRoll * 0.78 : cockpitRoll * 0.62;
+        _fpEuler.set(cockpitPitch, state.playerHeading, camRoll, 'YXZ');
         _fpQuat.setFromEuler(_fpEuler);
 
         // Apply user-customized seat position offset (X: left/right, Y: up/down, Z: forward/back)
         _fpSeatVec.set(
-          baseEyeX + state.seatOffset.x,
+          baseEyeX + state.seatOffset.x + state.fpHeadSway,
           baseEyeY + state.seatOffset.y,
           baseEyeZ + state.seatOffset.z
         );
 
         _fpEye.copy(_fpSeatVec).applyQuaternion(_fpQuat);
-        _fpEye.x += v.mesh.position.x + shakeX * 0.24;
-        _fpEye.y += cockpitY + shakeY * 0.24;
+        _fpEye.x += v.mesh.position.x + shakeX * 0.2;
+        _fpEye.y += cockpitY + shakeY * 0.2;
         _fpEye.z += v.mesh.position.z;
 
-        // Apply full 360-degree head-look orbit inside cockpit around customized seat eye position
+        // Full 360-degree head-look orbit inside cockpit around customized seat eye position
         _fpRelLook.set(baseLookX - baseEyeX, baseLookY - baseEyeY, baseLookZ - baseEyeZ);
-        const clampedOrbitPitch = Math.max(-0.45, Math.min(0.55, -state.orbitPitch));
-        _fpLookEuler.set(clampedOrbitPitch, state.orbitYaw, 0, 'YXZ');
+        const clampedOrbitPitch = Math.max(-0.62, Math.min(0.68, -state.smoothOrbitPitch));
+        _fpLookEuler.set(clampedOrbitPitch, state.smoothOrbitYaw + state.fpHeadYaw, 0, 'YXZ');
         _fpLookQuat.setFromEuler(_fpLookEuler);
         _fpRelLook.applyQuaternion(_fpLookQuat);
 
@@ -5978,11 +6031,11 @@ export function createBaperRastaEngine(
       }
     }
 
-    // Third-person or On-Foot camera
+    // Third-person or On-Foot camera (full smooth 360 spherical orbit + zoom in/out)
     camera.up.set(0, 1, 0);
     if (v) v.mesh.visible = true;
     else playerAvatar.visible = !isFirstPerson;
-    cockpitManager.sync(false, null, 0, 0, 0, 0, 0, 0, 0, 0, 0, dt || 0.016);
+    cockpitManager.sync(false, null, 0, 0, 0, 0, 0, 0, 0, 0, 0, safeDt);
 
     let baseY = v ? v.camY : 3.4;
     let baseDist = v ? v.camDist + state.camLag : 5.6;
@@ -6000,9 +6053,9 @@ export function createBaperRastaEngine(
     }
 
     const portraitFovBoost = camera.aspect < 0.85 ? Math.min(11, (0.85 - camera.aspect) * 26) : 0;
-    const targetFov = 58 + portraitFovBoost + Math.min(11, Math.abs(state.speed) * 0.34);
+    const targetFov = 58 + portraitFovBoost + Math.min(11, Math.abs(state.speed) * 0.58);
     if (Math.abs(camera.fov - targetFov) > 0.05) {
-      camera.fov += (targetFov - camera.fov) * Math.min(1, 5 * (dt || 0.016));
+      camera.fov += (targetFov - camera.fov) * Math.min(1, 5 * safeDt);
       camera.updateProjectionMatrix();
     }
 
@@ -6010,38 +6063,92 @@ export function createBaperRastaEngine(
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
     const followStiffness = isFirstPerson ? 16 : v && v.isHeavy ? 4.8 : 6.2;
-    state.camHeading += diff * Math.min(1, followStiffness * (dt || 0.016));
+    state.camHeading += diff * Math.min(1, followStiffness * safeDt);
 
-    const totalYaw = state.camHeading + state.orbitYaw;
+    const totalYaw = state.camHeading + state.smoothOrbitYaw;
     const fwdX = -Math.sin(totalYaw);
     const fwdZ = -Math.cos(totalYaw);
     const backX = Math.sin(totalYaw);
     const backZ = Math.cos(totalYaw);
 
-    const camX = state.playerX + backX * baseDist + shakeX;
-    const camY = Math.max(1.2, baseY + state.orbitPitch * 3.4 + shakeY);
-    const camZ = backZ * baseDist;
+    if (isFirstPerson && !v) {
+      const camX = state.playerX + backX * baseDist + shakeX;
+      const camY = Math.max(1.2, baseY + state.smoothOrbitPitch * 1.2 + shakeY);
+      const camZ = backZ * baseDist;
+      camera.position.set(camX, camY, camZ);
+      camera.lookAt(
+        state.playerX + fwdX * lookDist,
+        1.62 - state.smoothOrbitPitch * 1.2,
+        fwdZ * lookDist
+      );
+      return;
+    }
+
+    const zoomDist = baseDist * state.smoothCamZoom;
+    const pitchElev = Math.max(-0.22, Math.min(1.05, state.smoothOrbitPitch));
+    const horizDist = Math.cos(pitchElev * 0.68) * zoomDist;
+    const vertArc = Math.sin(pitchElev * 0.68) * zoomDist * 0.95;
+
+    const camX = state.playerX + backX * horizDist + shakeX;
+    const camY = Math.max(0.75, baseY * (0.42 + 0.58 * state.smoothCamZoom) + vertArc + shakeY);
+    const camZ = backZ * horizDist;
+
+    // Blend look target smoothly onto vehicle center when orbiting 360 or zooming in close
+    const absOrbit = Math.abs(state.smoothOrbitYaw);
+    const orbitFocusFade = Math.max(0, 1 - absOrbit / 0.85);
+    const closeZoomFade = state.smoothCamZoom < 0.9 ? Math.max(0, 1 - (0.9 - state.smoothCamZoom) * 1.5) : 1;
+    const roadLookBlend = orbitFocusFade * closeZoomFade;
+    const focusY = v ? (v.isHeavy ? 1.65 : 0.98) : 1.2;
 
     camera.position.set(camX, camY, camZ);
     camera.lookAt(
-      state.playerX + fwdX * lookDist,
-      isFirstPerson ? 1.62 - state.orbitPitch * 1.2 : 1.6 - state.orbitPitch * 1.4,
-      fwdZ * lookDist
+      state.playerX + fwdX * lookDist * roadLookBlend,
+      focusY + (1.6 - state.smoothOrbitPitch * 1.1 - focusY) * roadLookBlend,
+      fwdZ * lookDist * roadLookBlend
     );
   }
 
-  // Event listeners
+  // Event listeners (360 drag, wheel & pinch zoom, double-tap reset)
   const canvas = renderer.domElement;
   let lastTapTime = 0;
+  const activePointers = new Map<number, { x: number; y: number }>();
+  let lastPinchDist = 0;
+
+  function applyZoomStep(scaleFactor: number): void {
+    const isFp = state.camMode === 2 && state.mode !== 'MENU' && Boolean(state.activeVehicle);
+    if (isFp) {
+      state.fpZoom = Math.max(0.82, Math.min(1.85, state.fpZoom * scaleFactor));
+    } else {
+      state.camZoom = Math.max(0.42, Math.min(2.35, state.camZoom * scaleFactor));
+    }
+    state.lastCamInputTime = performance.now();
+  }
 
   const onCanvasContextMenu = (e: Event) => e.preventDefault();
   const onPointerDown = (e: PointerEvent) => {
-    if (state.orbitPointerId !== null) return;
     e.preventDefault();
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+
+    if (activePointers.size === 2) {
+      const pts = Array.from(activePointers.values());
+      lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      state.orbitDragging = false;
+      state.orbitPointerId = null;
+      return;
+    }
+
+    if (state.orbitPointerId !== null) return;
     const now = performance.now();
     if (now - lastTapTime < 280) {
       state.orbitYaw = 0;
       state.orbitPitch = 0;
+      state.camZoom = 1;
+      state.fpZoom = 1;
     }
     lastTapTime = now;
     state.orbitDragging = true;
@@ -6049,13 +6156,23 @@ export function createBaperRastaEngine(
     state.lastMouseX = e.clientX;
     state.lastMouseY = e.clientY;
     state.lastCamInputTime = now;
-    try {
-      canvas.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
   };
   const onPointerMove = (e: PointerEvent) => {
+    if (activePointers.has(e.pointerId)) {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (activePointers.size === 2) {
+      e.preventDefault();
+      const pts = Array.from(activePointers.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      if (lastPinchDist > 4 && dist > 4) {
+        const isFp = state.camMode === 2 && state.mode !== 'MENU' && Boolean(state.activeVehicle);
+        const ratio = dist / lastPinchDist;
+        applyZoomStep(isFp ? ratio : 1 / ratio);
+      }
+      lastPinchDist = dist;
+      return;
+    }
     if (!state.orbitDragging || e.pointerId !== state.orbitPointerId) return;
     e.preventDefault();
     const dx = e.clientX - state.lastMouseX;
@@ -6063,16 +6180,27 @@ export function createBaperRastaEngine(
     state.lastMouseX = e.clientX;
     state.lastMouseY = e.clientY;
     state.lastCamInputTime = performance.now();
-    state.orbitYaw -= dx * 0.0075;
+    state.orbitYaw -= dx * 0.0085;
     if (state.orbitYaw > Math.PI) state.orbitYaw -= Math.PI * 2;
     if (state.orbitYaw < -Math.PI) state.orbitYaw += Math.PI * 2;
-    state.orbitPitch = Math.max(-0.35, Math.min(1.05, state.orbitPitch + dy * 0.0055));
+    state.orbitPitch = Math.max(-0.35, Math.min(1.05, state.orbitPitch + dy * 0.0065));
   };
   const onPointerEnd = (e: PointerEvent) => {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) {
+      lastPinchDist = 0;
+    }
     if (e.pointerId !== state.orbitPointerId) return;
     state.orbitDragging = false;
     state.orbitPointerId = null;
     state.lastCamInputTime = performance.now();
+  };
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    const isFp = state.camMode === 2 && state.mode !== 'MENU' && Boolean(state.activeVehicle);
+    const delta = Math.max(-120, Math.min(120, e.deltaY));
+    const step = Math.exp(delta * 0.0014);
+    applyZoomStep(isFp ? 1 / step : step);
   };
 
   canvas.addEventListener('contextmenu', onCanvasContextMenu);
@@ -6081,6 +6209,7 @@ export function createBaperRastaEngine(
   canvas.addEventListener('pointerup', onPointerEnd);
   canvas.addEventListener('pointercancel', onPointerEnd);
   canvas.addEventListener('lostpointercapture', onPointerEnd);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
 
   const onContextLost = (e: Event) => {
     e.preventDefault();
@@ -6121,6 +6250,14 @@ export function createBaperRastaEngine(
     if (k === 't') cycleTimeWeather();
     if (k === 'p') togglePause();
     if (k === 'o') toggleVehicleDoor();
+    if (k === '=' || k === '+') applyZoomStep(state.camMode === 2 ? 1.12 : 0.88);
+    if (k === '-' || k === '_') applyZoomStep(state.camMode === 2 ? 0.89 : 1.14);
+    if (k === '0') {
+      state.orbitYaw = 0;
+      state.orbitPitch = 0;
+      state.camZoom = 1;
+      state.fpZoom = 1;
+    }
     if ((k === '[' || k === ']') && state.activeVehicle && state.mode === 'PLAYING') {
       const seats = cockpitManager.getSeats(state.activeVehicle.kind);
       if (seats.length > 1) {
@@ -6238,6 +6375,7 @@ export function createBaperRastaEngine(
       canvas.removeEventListener('pointerup', onPointerEnd);
       canvas.removeEventListener('pointercancel', onPointerEnd);
       canvas.removeEventListener('lostpointercapture', onPointerEnd);
+      canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
 

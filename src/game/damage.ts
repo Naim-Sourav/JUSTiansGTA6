@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { getCrackedGlassTexture, getScrapeDecalTexture } from './textures';
+import {
+  getCrackedGlassTexture,
+  getGlassHoleAlphaMap,
+  getPaintScrapeTexture,
+  getShatteredGlassTexture,
+} from './textures';
 import type { FlyingPart, TrafficEntity, VehicleKind, WheelDamageInfo } from './types';
 
 // ---------------------------------------------------------------------------
@@ -94,6 +99,7 @@ export interface ImpactAssessment {
   totalSpeed: number;
   massTransfer: number;
   severity: number;
+  scrapeSeverity: number;
   shouldScuff: boolean;
   shouldDent: boolean;
   shouldBreakParts: boolean;
@@ -163,32 +169,51 @@ export function computeImpactDamage(input: ImpactAssessmentInput): ImpactAssessm
   const rawTransfer = (2 * mH) / (mH + mT);
   const massTransfer = Math.min(1.65, Math.max(0.14, rawTransfer));
 
+  // Real-world kinetic energy floor: even a heavy bus slamming a car/CNG/bike at 30-65+ km/h
+  // sustains genuine grille, bumper, headlight, cowl, and windshield impact damage
+  const speedExcess = Math.max(0, normalSpeed - 7.5);
+  const kineticFloor =
+    targetIsHeavy && normalSpeed >= 7.5
+      ? Math.min(
+          1.22,
+          (hitterMass >= 1.5 ? 0.92 : hitterMass >= 0.7 ? 0.68 : 0.46) *
+            (0.86 + Math.min(0.65, speedExcess / 12.5))
+        )
+      : 0;
+  const effectiveTransfer = Math.max(massTransfer, kineticFloor);
+
   const strength = Math.max(0.65, targetStrength);
-  const rawSeverity = (effectiveSpeed / 23.0) * (massTransfer / strength);
+  const rawSeverity = (effectiveSpeed / 15.8) * (effectiveTransfer / strength);
   const severity = Math.max(0, Math.min(1.0, rawSeverity));
 
-  // Light taps (e.g., slow rickshaw nudging a bus) produce ~0.015–0.07 severity:
+  // Tangential rubs / sideswipes still peel paint even when normal impact speed is gentle
+  const scrapeSeverity =
+    tangentialSpeed >= 2.0
+      ? Math.min(1.0, Math.max(severity, (tangentialSpeed / 14.0) * 0.48))
+      : severity;
+
+  // Light taps (e.g., slow rickshaw nudging a bus) produce ~0.015–0.08 severity:
   // no crumpling, no broken lights, no wrecking of the heavy bus!
-  const shouldScuff = severity >= 0.035 && effectiveSpeed >= 2.2;
+  const shouldScuff = (severity >= 0.035 && effectiveSpeed >= 2.2) || tangentialSpeed >= 2.0;
   const shouldDent = severity >= 0.075;
-  const shouldBreakParts = severity >= 0.21;
-  const shouldShatterGlass = severity >= 0.46 || (normalSpeed > 12.5 && severity >= 0.34);
+  const shouldBreakParts = severity >= 0.19;
+  const shouldShatterGlass = severity >= 0.38 || (normalSpeed > 10.5 && severity >= 0.28);
 
   // Heavy buses/trucks resist being wrecked unless genuinely slammed by heavy momentum or severe repeated hits
   let shouldWreckAI = false;
   if (targetIsHeavy) {
     shouldWreckAI =
-      severity >= 0.36 ||
-      (hitterIsHeavy && normalSpeed > 8.5) ||
-      (targetExistingDamage + severity * 0.45 >= 0.62 && severity >= 0.16);
+      severity >= 0.38 ||
+      (hitterIsHeavy && normalSpeed > 7.5) ||
+      (targetExistingDamage + severity * 0.5 >= 0.68 && severity >= 0.18);
   } else {
     shouldWreckAI =
       severity >= 0.18 ||
-      (normalSpeed > 6.5 && mH >= mT * 0.55) ||
+      (normalSpeed > 5.2 && mH >= mT * 0.55) ||
       (targetExistingDamage + severity * 0.5 >= 0.42 && severity >= 0.11);
   }
 
-  const impulseScale = Math.min(1.0, Math.max(0.08, (effectiveSpeed / 16) * (massTransfer * 0.65)));
+  const impulseScale = Math.min(1.0, Math.max(0.08, (effectiveSpeed / 13.5) * (massTransfer * 0.72)));
 
   return {
     normalSpeed,
@@ -197,6 +222,7 @@ export function computeImpactDamage(input: ImpactAssessmentInput): ImpactAssessm
     totalSpeed,
     massTransfer,
     severity,
+    scrapeSeverity,
     shouldScuff,
     shouldDent,
     shouldBreakParts,
@@ -279,14 +305,30 @@ export function resetVehicleDamage(mesh: THREE.Group | null, headlightBeam?: THR
             : 0xef4444;
       if (mat?.color) mat.color.setHex(restoreHex);
     }
+    if (child.userData?.origGlassMat && child instanceof THREE.Mesh) {
+      if (child.material && child.material !== child.userData.origGlassMat) {
+        if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+        else child.material.dispose();
+      }
+      child.material = child.userData.origGlassMat as THREE.Material;
+      child.userData.origGlassMat = null;
+    }
     if (child.userData) {
       child.userData.brokenState = 0;
       child.userData.crackCount = 0;
       child.userData.hangCorner = 0;
+      child.userData.glassVariant = undefined;
     }
   });
 
-  toRemove.forEach((obj) => obj.parent?.remove(obj));
+  toRemove.forEach((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.geometry?.dispose();
+      if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+      else obj.material?.dispose();
+    }
+    obj.parent?.remove(obj);
+  });
   mesh.userData.dmgState = null;
   mesh.userData.danglingParts = null;
   mesh.userData.brokenLights = null;
@@ -410,50 +452,125 @@ export function applyWheelDamageRotation(
 }
 
 // ---------------------------------------------------------------------------
-// GLASS & HEADLIGHT CRACK / DETACHMENT HELPERS
+// GLASS & HEADLIGHT CRACK / PROGRESSIVE SHATTER HELPERS
 // ---------------------------------------------------------------------------
-function attachGlassCrackOverlay(glassObj: THREE.Object3D, opacity: number): void {
-  if (glassObj.userData.crackCount > 0) return;
-  glassObj.userData.crackCount = 1;
+function clearGlassOverlays(glassObj: THREE.Object3D): void {
+  for (let i = glassObj.children.length - 1; i >= 0; i--) {
+    const ch = glassObj.children[i];
+    if (ch.userData?.isCrackOverlay) {
+      if (ch instanceof THREE.Mesh) {
+        ch.geometry?.dispose();
+        if (Array.isArray(ch.material)) ch.material.forEach((m) => m.dispose());
+        else ch.material?.dispose();
+      }
+      glassObj.remove(ch);
+    }
+  }
+}
+
+function attachGlassOverlayMesh(
+  glassObj: THREE.Object3D,
+  tex: THREE.CanvasTexture,
+  opacity: number,
+  polyFactor: number
+): void {
   const w = (glassObj.userData.glassW as number) || 1.2;
   const h = (glassObj.userData.glassH as number) || 0.6;
   const d = (glassObj.userData.glassD as number) || 0;
   const isPlane = Boolean(glassObj.userData.isPlaneGlass);
   const glassSide = (glassObj.userData.glassSide as number) || 0;
 
-  const crackMat = new THREE.MeshBasicMaterial({
-    map: getCrackedGlassTexture(),
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
     transparent: true,
     opacity,
     depthWrite: false,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
+    polygonOffsetFactor: polyFactor,
     side: THREE.DoubleSide,
   });
 
-  if (glassSide !== 0 && isPlane) {
-    const crack = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.68, h * 0.88), crackMat);
-    crack.position.set(0, 0, 0.015);
-    crack.userData.isCrackOverlay = true;
-    glassObj.add(crack);
+  if (isPlane) {
+    const overlay = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.98, h * 0.96), mat);
+    overlay.position.set(0, 0, 0.015);
+    overlay.userData.isCrackOverlay = true;
+    glassObj.add(overlay);
   } else if (glassSide !== 0 && d > 0) {
-    const crack = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.9, h * 0.9), crackMat);
-    crack.rotation.y = glassSide > 0 ? Math.PI / 2 : -Math.PI / 2;
-    crack.position.set(glassSide * (d * 0.5 + 0.014), 0, 0);
-    crack.userData.isCrackOverlay = true;
-    glassObj.add(crack);
+    const overlay = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.94, h * 0.92), mat);
+    overlay.rotation.y = glassSide > 0 ? Math.PI / 2 : -Math.PI / 2;
+    overlay.position.set(glassSide * (d * 0.5 + 0.014), 0, 0);
+    overlay.userData.isCrackOverlay = true;
+    glassObj.add(overlay);
   } else if (d > 0) {
-    const crack = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.92, h * 0.92), crackMat);
-    crack.position.set(0, 0, -(d * 0.5 + 0.015));
-    crack.rotation.y = Math.PI;
-    crack.userData.isCrackOverlay = true;
-    glassObj.add(crack);
+    const overlay = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.94, h * 0.92), mat);
+    overlay.position.set(0, 0, -(d * 0.5 + 0.015));
+    overlay.rotation.y = Math.PI;
+    overlay.userData.isCrackOverlay = true;
+    glassObj.add(overlay);
   } else {
-    const crack = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.92, h * 0.92), crackMat);
-    crack.position.set(0, 0, 0.016);
-    crack.userData.isCrackOverlay = true;
-    glassObj.add(crack);
+    const overlay = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.94, h * 0.92), mat);
+    overlay.position.set(0, 0, 0.016);
+    overlay.userData.isCrackOverlay = true;
+    glassObj.add(overlay);
   }
+}
+
+function applyGlassVisualState(part: THREE.Object3D, newState: number, variant: number): void {
+  clearGlassOverlays(part);
+  part.userData.glassVariant = variant;
+  part.userData.brokenState = newState;
+  part.userData.crackCount = newState;
+
+  if (newState <= 0) {
+    part.visible = true;
+    if (part instanceof THREE.Mesh && part.userData.origGlassMat) {
+      if (part.material && part.material !== part.userData.origGlassMat) {
+        if (Array.isArray(part.material)) part.material.forEach((m) => m.dispose());
+        else part.material.dispose();
+      }
+      part.material = part.userData.origGlassMat as THREE.Material;
+      part.userData.origGlassMat = null;
+    }
+    return;
+  }
+
+  if (newState >= 4) {
+    part.visible = false;
+    return;
+  }
+
+  part.visible = true;
+
+  if (newState === 1) {
+    if (part instanceof THREE.Mesh && part.userData.origGlassMat) {
+      if (part.material && part.material !== part.userData.origGlassMat) {
+        if (Array.isArray(part.material)) part.material.forEach((m) => m.dispose());
+        else part.material.dispose();
+      }
+      part.material = part.userData.origGlassMat as THREE.Material;
+      part.userData.origGlassMat = null;
+    }
+    attachGlassOverlayMesh(part, getCrackedGlassTexture(variant), 0.86, -2);
+    return;
+  }
+
+  // newState === 2 (partial hole + clinging jagged chunks) or 3 (heavy blowout + clinging perimeter teeth)
+  const stage: 'partial' | 'heavy' = newState === 2 ? 'partial' : 'heavy';
+  if (part instanceof THREE.Mesh) {
+    if (!part.userData.origGlassMat) {
+      part.userData.origGlassMat = part.material;
+    }
+    const baseMat = part.userData.origGlassMat as THREE.Material;
+    const cloned =
+      part.material !== baseMat
+        ? (part.material as THREE.MeshBasicMaterial | THREE.MeshLambertMaterial)
+        : (baseMat.clone() as THREE.MeshBasicMaterial | THREE.MeshLambertMaterial);
+    cloned.transparent = true;
+    cloned.alphaMap = getGlassHoleAlphaMap(variant, stage);
+    cloned.needsUpdate = true;
+    part.material = cloned;
+  }
+  attachGlassOverlayMesh(part, getShatteredGlassTexture(variant, stage), 0.95, -3);
 }
 
 function attachHeadlightCrackOverlay(lightMesh: THREE.Mesh, shattered: boolean): void {
@@ -532,16 +649,18 @@ export function applyLocalVehicleDent(
   playerGroupRef?: THREE.Group | null,
   headlightBeam?: THREE.Mesh | null,
   inwardLocalX?: number,
-  inwardLocalZ?: number
+  inwardLocalZ?: number,
+  scrapeSeverity?: number
 ): ImpactDamageResult {
   const result: ImpactDamageResult = {
     detachedParts: [],
     glassBreakPoints: [],
     events: [],
   };
-  if (!mesh || severity < 0.035) return result;
+  const sev = Math.max(0, Math.min(1.0, severity));
+  const scrapeAmt = Math.max(sev, Math.max(0, Math.min(1.0, scrapeSeverity ?? 0)));
+  if (!mesh || scrapeAmt < 0.035) return result;
 
-  const sev = Math.max(0.035, Math.min(1.0, severity));
   const clampedX = Math.max(-halfW * 0.98, Math.min(halfW * 0.98, localX));
   const clampedZ = Math.max(-halfL * 0.98, Math.min(halfL * 0.98, localZ));
   const impactY = Math.min(1.85, 0.72 + Math.random() * 0.36);
@@ -564,11 +683,11 @@ export function applyLocalVehicleDent(
   _worldMat3.setFromMatrix4(mesh.matrixWorld);
   _worldInward.copy(_inwardDir).applyMatrix3(_worldMat3).normalize();
 
-  // 1. Localized vertex denting — scales smoothly with true severity (tiny taps don't crumple buses!)
-  const shouldDeformVertices = sev >= 0.085;
-  const impactRadius = Math.max(0.34, Math.min(1.65, Math.max(halfW, halfL) * (0.16 + sev * 0.36)));
+  // 1. Localized vertex denting — scales smoothly with true severity (gentle rubs peel paint without crumpling!)
+  const shouldDeformVertices = sev >= 0.08;
+  const impactRadius = Math.max(0.38, Math.min(1.85, Math.max(halfW, halfL) * (0.18 + sev * 0.4)));
   const dentDepth = shouldDeformVertices
-    ? (isPlayerVehicle ? 0.24 : 0.23) * Math.max(0, sev - 0.05) * 1.18
+    ? (isPlayerVehicle ? 0.34 : 0.32) * Math.max(0, sev - 0.04) * 1.35
     : 0;
 
   const rayTargets: THREE.Mesh[] = [];
@@ -582,9 +701,10 @@ export function applyLocalVehicleDent(
     ) {
       return;
     }
-    let skipTarget = false;
+    const dpChild = child.userData?.damagePart as string | undefined;
+    let skipTarget = Boolean(dpChild && dpChild.startsWith('glass_'));
     let p: THREE.Object3D | null = child;
-    while (p && p !== mesh) {
+    while (!skipTarget && p && p !== mesh) {
       if (p.userData?.isWheel || p.userData?.isRider || p.userData?.isInterior) {
         skipTarget = true;
         break;
@@ -633,7 +753,7 @@ export function applyLocalVehicleDent(
         const ox = orig[i * 3];
         const oy = orig[i * 3 + 1];
         const oz = orig[i * 3 + 2];
-        const maxDisp = Math.min(0.42, Math.min(halfW, halfL) * 0.38);
+        const maxDisp = Math.min(0.56, Math.min(halfW, halfL) * 0.45);
         const disp = Math.hypot(nx - ox, ny - oy, nz - oz);
         if (disp > maxDisp) {
           const s = maxDisp / disp;
@@ -652,18 +772,18 @@ export function applyLocalVehicleDent(
     }
   });
 
-  // 2. Raycasted surface scrape decal — ONLY placed if ray hits a real visible body surface
+  // 2. Raycasted longitudinal paint-peeling scrape decal — reveals primer & brushed bare steel on rubs!
   let decalCount = 0;
   mesh.children.forEach((c) => {
     if (c.userData?.isDamageDecal) decalCount++;
   });
 
-  if (decalCount < (isPlayerVehicle ? 12 : 6) && rayTargets.length > 0 && sev >= 0.045) {
+  if (decalCount < (isPlayerVehicle ? 20 : 10) && rayTargets.length > 0 && scrapeAmt >= 0.045) {
     _rayDirWorld.copy(_worldInward).normalize();
     mesh.getWorldQuaternion(_childWorldQuat);
     _meshInvQuat.copy(_childWorldQuat).invert();
 
-    const tryHeights = [impactY, 0.72];
+    const tryHeights = [impactY, 1.38, 0.72];
     for (let hIdx = 0; hIdx < tryHeights.length; hIdx++) {
       const ry = tryHeights[hIdx];
       _rayOriginLocal.set(clampedX, ry, clampedZ).addScaledVector(_inwardDir, -2.6);
@@ -681,22 +801,28 @@ export function applyLocalVehicleDent(
         _hitNormalLocal.copy(_hitNormalWorld).applyQuaternion(_meshInvQuat).normalize();
 
         const scrapeMat = new THREE.MeshBasicMaterial({
-          map: getScrapeDecalTexture(),
+          map: getPaintScrapeTexture(Math.floor(Math.random() * 3)),
           transparent: true,
-          opacity: Math.min(0.96, 0.34 + sev * 0.62),
+          opacity: Math.min(0.97, 0.45 + scrapeAmt * 0.55),
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -2,
         });
-        const decalSize = Math.min(1.25, 0.28 + sev * 0.72);
+        const isSidePanelHit = Math.abs(_hitNormalLocal.x) > 0.65;
+        const decalLen = isSidePanelHit
+          ? Math.min(1.85, 0.55 + scrapeAmt * 1.15)
+          : Math.min(1.15, 0.40 + scrapeAmt * 0.70);
+        const decalH = isSidePanelHit
+          ? Math.min(0.42, 0.16 + scrapeAmt * 0.22)
+          : Math.min(0.44, 0.20 + scrapeAmt * 0.22);
         const decal = new THREE.Mesh(
-          new THREE.PlaneGeometry(decalSize, decalSize * 0.68),
+          new THREE.PlaneGeometry(decalLen, decalH),
           scrapeMat
         );
         decal.userData.isDamageDecal = true;
-        decal.position.copy(hitPtLocal).addScaledVector(_hitNormalLocal, 0.022);
+        decal.position.copy(hitPtLocal).addScaledVector(_hitNormalLocal, 0.024);
         decal.quaternion.setFromUnitVectors(_zAxis, _hitNormalLocal);
-        decal.rotateZ((Math.random() - 0.5) * 0.6);
+        decal.rotateZ((Math.random() - 0.5) * (isSidePanelHit ? 0.14 : 0.35));
         mesh.add(decal);
         break;
       }
@@ -737,7 +863,7 @@ export function applyLocalVehicleDent(
   if (isRightHit) zones.right = Math.min(1.5, zones.right + sev);
 
   // Light scrapes stop here without breaking headlights/bumpers/glass/wheels
-  if (sev < 0.19) {
+  if (sev < 0.17) {
     return result;
   }
 
@@ -767,9 +893,9 @@ export function applyLocalVehicleDent(
         (lSide < 0 && clampedX < halfW * 0.42) ||
         (lSide > 0 && clampedX > -halfW * 0.42);
 
-      if (isFrontHit && sev >= 0.23 && matchesSide) {
+      if (isFrontHit && sev >= 0.20 && matchesSide) {
         const prevBroken = Boolean(child.userData.broken);
-        const shouldShatter = sev >= 0.56 || zones.front > 0.88 || prevBroken;
+        const shouldShatter = sev >= 0.48 || zones.front > 0.78 || prevBroken;
         child.userData.broken = true;
         child.userData.brokenState = shouldShatter ? 2 : 1;
         anyHeadlightBroken = true;
@@ -847,47 +973,135 @@ export function applyLocalVehicleDent(
     if (!dp || !part.visible) return;
     const stateVal = (part.userData.brokenState as number) || 0;
 
-    // Glass Cracking -> Shattering (opens to real vehicle interior!)
-    if (dp === 'glass_front' && isFrontHit && sev > 0.24) {
-      const alreadyCracked = ((part.userData.crackCount as number) || 0) > 0;
-      if (zones.front > 0.68 || sev >= 0.46 || (alreadyCracked && sev >= 0.32)) {
-        part.visible = false;
-        part.userData.brokenState = 2;
-        _tmpVec.setFromMatrixPosition(part.matrixWorld);
-        mesh.worldToLocal(_tmpVec);
-        result.glassBreakPoints.push(_tmpVec.clone());
-        result.events.push('glass_shattered');
-      } else {
-        attachGlassCrackOverlay(part, 0.86);
-        result.events.push('glass_cracked');
+    // Progressive 5-stage real-glass behavior (0:intact -> 1:cracked -> 2:partial shards -> 3:heavy perimeter teeth -> 4:blown out)
+    // Includes per-window randomization AND heavy-impact shockwave breakage on unhit faces!
+    if (dp === 'glass_front') {
+      const directHit = isFrontHit && sev > 0.20;
+      const shockHit = !isFrontHit && sev >= 0.50;
+      if (directHit || shockHit) {
+        const variant =
+          typeof part.userData.glassVariant === 'number'
+            ? (part.userData.glassVariant as number)
+            : Math.floor(Math.random() * 24);
+        const eff = directHit ? sev : sev * 0.72;
+        let nextState = stateVal;
+
+        if (stateVal === 0) {
+          if (directHit && (eff >= 0.78 || zones.front >= 1.05)) {
+            nextState = Math.random() < 0.55 ? 4 : 3;
+          } else if (eff >= 0.44) {
+            nextState = Math.random() < 0.22 ? 4 : 2;
+          } else if (directHit || Math.random() < 0.72) {
+            nextState = 1;
+          }
+        } else if (stateVal === 1) {
+          if (eff >= 0.68) nextState = Math.random() < 0.48 ? 4 : 3;
+          else if (eff >= 0.34) nextState = 3;
+          else nextState = 2;
+        } else if (stateVal === 2) {
+          if (eff >= 0.52) nextState = Math.random() < 0.55 ? 4 : 3;
+          else if (eff >= 0.22) nextState = 3;
+        } else if (stateVal === 3) {
+          if (eff >= 0.20) nextState = 4;
+        }
+
+        if (nextState > stateVal) {
+          applyGlassVisualState(part, nextState, variant);
+          if (nextState >= 2) {
+            _tmpVec.setFromMatrixPosition(part.matrixWorld);
+            mesh.worldToLocal(_tmpVec);
+            result.glassBreakPoints.push(_tmpVec.clone());
+            result.events.push('glass_shattered');
+          } else {
+            result.events.push('glass_cracked');
+          }
+        }
       }
-    } else if (dp === 'glass_rear' && isRearHit && sev > 0.24) {
-      const alreadyCracked = ((part.userData.crackCount as number) || 0) > 0;
-      if (zones.rear > 0.68 || sev >= 0.46 || (alreadyCracked && sev >= 0.32)) {
-        part.visible = false;
-        part.userData.brokenState = 2;
-        _tmpVec.setFromMatrixPosition(part.matrixWorld);
-        mesh.worldToLocal(_tmpVec);
-        result.glassBreakPoints.push(_tmpVec.clone());
-        result.events.push('glass_shattered');
-      } else {
-        attachGlassCrackOverlay(part, 0.84);
-        result.events.push('glass_cracked');
+    } else if (dp === 'glass_rear') {
+      const directHit = isRearHit && sev > 0.22;
+      const shockHit = !isRearHit && sev >= 0.50;
+      if (directHit || shockHit) {
+        const shockPass = directHit || Math.random() <= Math.min(0.82, (sev - 0.42) * 1.45);
+        if (shockPass) {
+          const variant =
+            typeof part.userData.glassVariant === 'number'
+              ? (part.userData.glassVariant as number)
+              : Math.floor(Math.random() * 24);
+          const eff = directHit ? sev : sev * 0.66;
+          let nextState = stateVal;
+
+          if (stateVal === 0) {
+            if (eff >= 0.68) nextState = Math.random() < 0.32 ? 4 : 3;
+            else if (eff >= 0.38) nextState = Math.random() < 0.68 ? 2 : 3;
+            else nextState = 1;
+          } else if (stateVal === 1) {
+            nextState = eff >= 0.48 ? 3 : 2;
+          } else if (stateVal === 2) {
+            nextState = eff >= 0.45 && Math.random() < 0.45 ? 4 : 3;
+          } else if (stateVal === 3) {
+            if (eff >= 0.26) nextState = 4;
+          }
+
+          if (nextState > stateVal) {
+            applyGlassVisualState(part, nextState, variant);
+            if (nextState >= 2) {
+              _tmpVec.setFromMatrixPosition(part.matrixWorld);
+              mesh.worldToLocal(_tmpVec);
+              result.glassBreakPoints.push(_tmpVec.clone());
+              result.events.push('glass_shattered');
+            } else {
+              result.events.push('glass_cracked');
+            }
+          }
+        }
       }
-    } else if ((dp === 'glass_left' && isLeftHit) || (dp === 'glass_right' && isRightHit)) {
-      const zDmg = dp === 'glass_left' ? zones.left : zones.right;
-      if (sev > 0.23) {
-        const alreadyCracked = ((part.userData.crackCount as number) || 0) > 0;
-        if (zDmg > 0.68 || sev >= 0.46 || (alreadyCracked && sev >= 0.32)) {
-          part.visible = false;
-          part.userData.brokenState = 2;
-          _tmpVec.setFromMatrixPosition(part.matrixWorld);
-          mesh.worldToLocal(_tmpVec);
-          result.glassBreakPoints.push(_tmpVec.clone());
-          result.events.push('window_shattered');
-        } else {
-          attachGlassCrackOverlay(part, 0.84);
-          result.events.push('window_cracked');
+    } else if (dp === 'glass_left' || dp === 'glass_right') {
+      const isSideHit = (dp === 'glass_left' && isLeftHit) || (dp === 'glass_right' && isRightHit);
+      const directHit = isSideHit && sev >= 0.20;
+      const shockHit = !isSideHit && sev >= 0.50;
+      if (directHit || shockHit) {
+        const pz = typeof part.userData.paneZ === 'number' ? (part.userData.paneZ as number) : clampedZ;
+        const zDist = Math.abs(pz - clampedZ);
+        const prox = Math.max(0.22, 1 - zDist / Math.max(2.2, halfL * 0.92));
+        const passChance = directHit
+          ? prox > 0.62
+            ? 0.94
+            : Math.min(0.88, 0.32 + prox * 0.65 + sev * 0.35)
+          : Math.min(0.82, (sev - 0.40) * 1.35) * (0.45 + 0.55 * prox);
+
+        if (Math.random() <= passChance) {
+          const variant =
+            typeof part.userData.glassVariant === 'number'
+              ? (part.userData.glassVariant as number)
+              : Math.floor(Math.random() * 24);
+          const eff = directHit
+            ? sev * (0.62 + 0.58 * prox)
+            : sev * (0.50 + 0.35 * prox);
+          let nextState = stateVal;
+
+          if (stateVal === 0) {
+            if (eff >= 0.60) nextState = Math.random() < 0.55 ? 3 : 2;
+            else if (eff >= 0.32) nextState = Math.random() < 0.72 ? 2 : 1;
+            else nextState = 1;
+          } else if (stateVal === 1) {
+            nextState = eff >= 0.52 ? 3 : 2;
+          } else if (stateVal === 2) {
+            nextState = 3;
+          } else if (stateVal === 3) {
+            if (eff >= 0.45 && Math.random() < 0.48) nextState = 4;
+          }
+
+          if (nextState > stateVal) {
+            applyGlassVisualState(part, nextState, variant);
+            if (nextState >= 2) {
+              _tmpVec.setFromMatrixPosition(part.matrixWorld);
+              mesh.worldToLocal(_tmpVec);
+              result.glassBreakPoints.push(_tmpVec.clone());
+              result.events.push('window_shattered');
+            } else {
+              result.events.push('window_cracked');
+            }
+          }
         }
       }
     }
@@ -929,11 +1143,11 @@ export function applyLocalVehicleDent(
 
     // Front & Rear Bumpers (বাম্পার ভেঙে ঝুলে থাকা -> উড়ে যাওয়া)
     else if (
-      (dp === 'bumper_front' && isFrontHit && sev >= 0.22) ||
+      (dp === 'bumper_front' && isFrontHit && sev >= 0.19) ||
       (dp === 'bumper_rear' && isRearHit && sev >= 0.22)
     ) {
       const zDmg = dp === 'bumper_front' ? zones.front : zones.rear;
-      if (zDmg > 0.92 || sev > 0.68) {
+      if (zDmg > 0.82 || sev > 0.58) {
         if (dp === 'bumper_front') zones.bumperFrontHang = 0;
         else zones.bumperRearHang = 0;
         detachPartAsClone(mesh, part, kickDirX, kickDirY, kickDirZ, result.detachedParts);
@@ -944,7 +1158,7 @@ export function applyLocalVehicleDent(
         part.userData.hangCorner = cornerSign;
         const origP = part.userData.origPosVec as THREE.Vector3 | undefined;
         if (origP) {
-          part.position.y = Math.max(0.06, origP.y - (0.09 + sev * 0.13));
+          part.position.y = Math.max(0.06, origP.y - (0.09 + sev * 0.14));
         }
         part.rotation.z = cornerSign * (0.16 + sev * 0.26);
         part.rotation.x = (dp === 'bumper_front' ? 0.18 : -0.18) * sev;
@@ -958,6 +1172,19 @@ export function applyLocalVehicleDent(
         }
         addDanglingPart(mesh, part, 'z', 0.095, 13.5);
         result.events.push('bumper_hang');
+      }
+    }
+
+    // Front Grille (গ্রিল বেঁকে ঝুলে থাকা -> ভেঙে উড়ে যাওয়া)
+    else if (dp === 'grille' && isFrontHit && sev >= 0.19) {
+      if (zones.front > 0.85 || sev >= 0.5) {
+        detachPartAsClone(mesh, part, kickDirX, kickDirY + 0.6, kickDirZ, result.detachedParts);
+      } else if (stateVal < 1) {
+        part.userData.brokenState = 1;
+        const cornerSign = clampedX >= 0 ? 1 : -1;
+        part.rotation.z = cornerSign * (0.12 + sev * 0.22);
+        part.rotation.x = -0.18 - sev * 0.2;
+        addDanglingPart(mesh, part, 'x', 0.07, 12.0);
       }
     }
 
@@ -982,13 +1209,22 @@ export function applyLocalVehicleDent(
       }
     }
 
-    // Side Mirrors
+    // Side Mirrors (twist/droop on moderate side or front-corner hits -> detach on severe hits)
     else if (
-      ((dp === 'mirror_left' && isLeftHit) || (dp === 'mirror_right' && isRightHit)) &&
-      sev > 0.24
+      ((dp === 'mirror_left' && (isLeftHit || (isFrontHit && clampedX < -halfW * 0.35))) ||
+        (dp === 'mirror_right' && (isRightHit || (isFrontHit && clampedX > halfW * 0.35)))) &&
+      sev > 0.21
     ) {
-      detachPartAsClone(mesh, part, kickDirX * 1.1, kickDirY, kickDirZ, result.detachedParts);
-      result.events.push('mirror_off');
+      if (sev >= 0.38 || stateVal >= 1) {
+        detachPartAsClone(mesh, part, kickDirX * 1.1, kickDirY, kickDirZ, result.detachedParts);
+        result.events.push('mirror_off');
+      } else {
+        part.userData.brokenState = 1;
+        const mSide = dp === 'mirror_left' ? -1 : 1;
+        part.rotation.z = mSide * 0.36;
+        part.rotation.y = -mSide * 0.42;
+        addDanglingPart(mesh, part, 'z', 0.09, 14.0);
+      }
     }
 
     // Rickshaw-Specific Parts: হাতল (Handlebar) & হুদ (Canopy Hood) & Backrest
@@ -1246,6 +1482,151 @@ export function computeVehicleHandlingEffects(
   return out;
 }
 
+export interface GlassSlotDamage {
+  state: number; // 0=intact, 1=cracked, 2=partial shatter, 3=heavy perimeter remnants, 4=blown out
+  variant: number;
+}
+
+export interface CockpitDamageSnapshot {
+  damageLevel: number;
+  front: number;
+  left: number;
+  right: number;
+  glassState: number; // synced 1:1 with windshield.state
+  windshield: GlassSlotDamage;
+  windshieldUpper: GlassSlotDamage;
+  rearGlass: GlassSlotDamage;
+  leftWindows: GlassSlotDamage[];
+  rightWindows: GlassSlotDamage[];
+  leftMirrorState: number; // 0 = intact, 1 = bent/cracked, 2 = detached
+  rightMirrorState: number;
+  hoodState: number; // 0 = intact, 1 = popped/crumpled, 2 = detached
+  bumperHang: number;
+  steerBias: number;
+}
+
+export function createCockpitDamageSnapshot(): CockpitDamageSnapshot {
+  return {
+    damageLevel: 0,
+    front: 0,
+    left: 0,
+    right: 0,
+    glassState: 0,
+    windshield: { state: 0, variant: 0 },
+    windshieldUpper: { state: 0, variant: 0 },
+    rearGlass: { state: 0, variant: 0 },
+    leftWindows: [],
+    rightWindows: [],
+    leftMirrorState: 0,
+    rightMirrorState: 0,
+    hoodState: 0,
+    bumperHang: 0,
+    steerBias: 0,
+  };
+}
+
+interface PaneSortEntry {
+  paneZ: number;
+  state: number;
+  variant: number;
+}
+const _tmpLeftPanes: PaneSortEntry[] = [];
+const _tmpRightPanes: PaneSortEntry[] = [];
+
+export function extractCockpitDamageSnapshot(
+  mesh: THREE.Group | null,
+  damageLevel: number,
+  out: CockpitDamageSnapshot
+): CockpitDamageSnapshot {
+  out.damageLevel = damageLevel;
+  out.front = 0;
+  out.left = 0;
+  out.right = 0;
+  out.glassState = 0;
+  out.windshield.state = 0;
+  out.windshield.variant = 0;
+  out.windshieldUpper.state = 0;
+  out.windshieldUpper.variant = 0;
+  out.rearGlass.state = 0;
+  out.rearGlass.variant = 0;
+  out.leftWindows.length = 0;
+  out.rightWindows.length = 0;
+  out.leftMirrorState = 0;
+  out.rightMirrorState = 0;
+  out.hoodState = 0;
+  out.bumperHang = 0;
+  out.steerBias = 0;
+  if (!mesh) return out;
+
+  const zones = mesh.userData?.dmgState as VehicleDamageZones | null | undefined;
+  if (zones) {
+    out.front = zones.front;
+    out.left = zones.left;
+    out.right = zones.right;
+    out.bumperHang = zones.bumperFrontHang;
+    out.steerBias = Math.max(-0.22, Math.min(0.22, (zones.left - zones.right) * 0.16));
+  }
+
+  _tmpLeftPanes.length = 0;
+  _tmpRightPanes.length = 0;
+
+  mesh.traverse((child) => {
+    const dp = child.userData?.damagePart as string | undefined;
+    if (!dp) return;
+    const bs = (child.userData?.brokenState as number) || 0;
+    const cc = (child.userData?.crackCount as number) || 0;
+    const gv = (child.userData?.glassVariant as number) || 0;
+    const resolvedState = !child.visible ? 4 : Math.max(bs, cc > 0 ? 1 : 0);
+
+    if (dp === 'glass_front') {
+      if (child.userData?.isUpperWindshield) {
+        if (resolvedState >= out.windshieldUpper.state) {
+          out.windshieldUpper.state = resolvedState;
+          out.windshieldUpper.variant = gv;
+        }
+      } else {
+        if (resolvedState >= out.windshield.state) {
+          out.windshield.state = resolvedState;
+          out.windshield.variant = gv;
+        }
+      }
+    } else if (dp === 'glass_rear') {
+      if (!child.userData?.isUpperDeck && resolvedState >= out.rearGlass.state) {
+        out.rearGlass.state = resolvedState;
+        out.rearGlass.variant = gv;
+      }
+    } else if ((dp === 'glass_left' || dp === 'glass_right') && !child.userData?.isUpperDeck) {
+      const paneZ =
+        typeof child.userData?.paneZ === 'number'
+          ? (child.userData.paneZ as number)
+          : child.position.z;
+      const target = dp === 'glass_left' ? _tmpLeftPanes : _tmpRightPanes;
+      target.push({ paneZ, state: resolvedState, variant: gv });
+    } else if (dp === 'mirror_left') {
+      if (!child.visible || bs >= 2) out.leftMirrorState = 2;
+      else if (bs === 1) out.leftMirrorState = Math.max(out.leftMirrorState, 1);
+    } else if (dp === 'mirror_right') {
+      if (!child.visible || bs >= 2) out.rightMirrorState = 2;
+      else if (bs === 1) out.rightMirrorState = Math.max(out.rightMirrorState, 1);
+    } else if (dp === 'hood' || dp === 'rickshaw_hood') {
+      if (!child.visible || bs >= 2) out.hoodState = 2;
+      else if (bs === 1) out.hoodState = Math.max(out.hoodState, 1);
+    }
+  });
+
+  _tmpLeftPanes.sort((a, b) => a.paneZ - b.paneZ);
+  for (let i = 0; i < _tmpLeftPanes.length; i++) {
+    out.leftWindows.push({ state: _tmpLeftPanes[i].state, variant: _tmpLeftPanes[i].variant });
+  }
+  _tmpRightPanes.sort((a, b) => a.paneZ - b.paneZ);
+  for (let i = 0; i < _tmpRightPanes.length; i++) {
+    out.rightWindows.push({ state: _tmpRightPanes[i].state, variant: _tmpRightPanes[i].variant });
+  }
+
+  out.glassState = out.windshield.state;
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // FLYING DETACHED PARTS & DAMAGE TOAST HELPERS
 // ---------------------------------------------------------------------------
@@ -1347,8 +1728,11 @@ export function updateFlyingParts(
   flyingParts: FlyingPart[],
   dt: number,
   scrollZ: number,
-  roadHalfW: number
+  roadHalfW: number,
+  playerX = 0,
+  playerZ = 0
 ): void {
+  void roadHalfW;
   for (let i = flyingParts.length - 1; i >= 0; i--) {
     const fp = flyingParts[i];
     fp.life -= dt;
@@ -1360,7 +1744,7 @@ export function updateFlyingParts(
     fp.mesh.rotation.y += fp.rotY * dt;
     fp.mesh.rotation.z += fp.rotZ * dt;
 
-    const floorY = (Math.abs(fp.mesh.position.x) > roadHalfW ? 0.24 : 0) + 0.08;
+    const floorY = 0.08;
     if (fp.mesh.position.y <= floorY) {
       fp.mesh.position.y = floorY;
       if (fp.vy < -2.2 && fp.bounces < 3) {
@@ -1382,7 +1766,10 @@ export function updateFlyingParts(
       }
     }
 
-    if (fp.life <= 0 || Math.abs(fp.mesh.position.z) > 195) {
+    if (
+      fp.life <= 0 ||
+      Math.hypot(fp.mesh.position.x - playerX, fp.mesh.position.z - playerZ) > 220
+    ) {
       scene.remove(fp.mesh);
       flyingParts.splice(i, 1);
     }

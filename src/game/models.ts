@@ -268,7 +268,7 @@ function buildHollowSingleBusShell(
 
   // 2. Front lower cowl below windshield (hollow behind it above dash)
   const frontCowlH = frontSillY - floorY;
-  const frontCowl = new THREE.Mesh(new THREE.BoxGeometry(width, frontCowlH, 0.2, 4, 2, 1), bodyMat);
+  const frontCowl = new THREE.Mesh(new THREE.BoxGeometry(width, frontCowlH, 0.2, 6, 3, 2), bodyMat);
   frontCowl.position.set(0, floorY + frontCowlH * 0.5, frontZ + 0.1);
   frontCowl.userData.deformable = true;
 
@@ -312,8 +312,9 @@ function buildHollowSingleBusShell(
   const mH = roofBotY - sideSillY;
   [-1, 1].forEach((side) => {
     const px = side * (halfW - 0.065);
-    const aPillar = new THREE.Mesh(new THREE.BoxGeometry(0.13, aH, 0.16), bodyMat);
+    const aPillar = new THREE.Mesh(new THREE.BoxGeometry(0.13, aH, 0.16, 1, 3, 2), bodyMat);
     aPillar.position.set(px, frontSillY + aH * 0.5, frontZ + 0.08);
+    aPillar.userData.deformable = true;
     const rPillar = new THREE.Mesh(new THREE.BoxGeometry(0.13, rH, 0.18), bodyMat);
     rPillar.position.set(px, rearSillY + rH * 0.5, rearZ - 0.09);
     g.add(aPillar, rPillar);
@@ -2937,7 +2938,10 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   opp.add(shadeTree);
 }
 
-export function buildJustUniversityGate(scene: THREE.Scene): THREE.Group {
+export function buildJustUniversityGate(
+  scene: THREE.Scene,
+  frontageAndOppositeOnly = false
+): THREE.Group {
   const grp = new THREE.Group();
 
   const marbleMat = new THREE.MeshLambertMaterial({ map: createDarkMarbleTexture() });
@@ -3514,6 +3518,13 @@ export function buildJustUniversityGate(scene: THREE.Scene): THREE.Group {
   }
   grp.add(tallTerracottaBldg);
   addOrangeCurb(51.5, 26.0);
+
+  if (frontageAndOppositeOnly) {
+    // Only keep hero opposite Shadhinota Shorok row; full campus & roads come from OSM GeoJSON
+    buildShadhinotaOppositeRow(grp);
+    scene.add(grp);
+    return grp;
+  }
 
   // Lush green campus ground extended to cover the full 252m frontage
   const lawn = new THREE.Mesh(
@@ -4126,18 +4137,45 @@ export function buildJustBlueBus(busName = 'টগর'): THREE.Group {
   rightSide.userData.deformable = true;
   g.add(leftSide, rightSide);
 
-  const leftWinLen = 4.05 - doorZMax;
-  const leftWinStrip = new THREE.Mesh(new THREE.PlaneGeometry(leftWinLen, 0.92, 6, 2), glassMat);
-  leftWinStrip.position.set(-1.335, 2.48, (doorZMax + 4.05) * 0.5);
-  leftWinStrip.rotation.y = -Math.PI / 2;
-  leftWinStrip.userData.deformable = true;
-  tagDamagePart(leftWinStrip, 'glass_left', { glassW: leftWinLen, glassH: 0.92, glassSide: -1 });
-  const rightWinStrip = new THREE.Mesh(new THREE.PlaneGeometry(7.9, 0.92, 8, 2), glassMat);
-  rightWinStrip.position.set(1.335, 2.48, 0.1);
-  rightWinStrip.rotation.y = Math.PI / 2;
-  rightWinStrip.userData.deformable = true;
-  tagDamagePart(rightWinStrip, 'glass_right', { glassW: 7.9, glassH: 0.92, glassSide: 1 });
-  g.add(leftWinStrip, rightWinStrip);
+  const rightBayBounds = [-4.12, -2.85, -1.5, -0.15, 1.2, 2.55, 4.12];
+  for (let bi = 0; bi < rightBayBounds.length - 1; bi++) {
+    const z0 = rightBayBounds[bi] + 0.03;
+    const z1 = rightBayBounds[bi + 1] - 0.03;
+    const bayLen = z1 - z0;
+    const midZ = (z0 + z1) * 0.5;
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(bayLen, 0.92), glassMat);
+    pane.position.set(1.335, 2.48, midZ);
+    pane.rotation.y = Math.PI / 2;
+    tagDamagePart(pane, 'glass_right', {
+      glassW: bayLen,
+      glassH: 0.92,
+      glassSide: 1,
+      isPlaneGlass: true,
+      winIndex: bi,
+      paneZ: midZ,
+    });
+    g.add(pane);
+  }
+
+  const leftBayBounds = [doorZMax + 0.05, -1.6, -0.2, 1.2, 2.55, 4.12];
+  for (let bi = 0; bi < leftBayBounds.length - 1; bi++) {
+    const z0 = leftBayBounds[bi] + 0.03;
+    const z1 = leftBayBounds[bi + 1] - 0.03;
+    const bayLen = z1 - z0;
+    const midZ = (z0 + z1) * 0.5;
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(bayLen, 0.92), glassMat);
+    pane.position.set(-1.335, 2.48, midZ);
+    pane.rotation.y = -Math.PI / 2;
+    tagDamagePart(pane, 'glass_left', {
+      glassW: bayLen,
+      glassH: 0.92,
+      glassSide: -1,
+      isPlaneGlass: true,
+      winIndex: bi,
+      paneZ: midZ,
+    });
+    g.add(pane);
+  }
 
   const doorSpec = buildBusDoorBay(
     g,
@@ -4167,14 +4205,19 @@ export function buildJustBlueBus(busName = 'টগর'): THREE.Group {
   );
   frontGlass.position.set(0, 2.26, -4.32);
   frontGlass.rotation.y = Math.PI;
-  frontGlass.userData.deformable = true;
-  tagDamagePart(frontGlass, 'glass_front', { glassW: 2.42, glassH: 1.48, isPlaneGlass: true });
+  tagDamagePart(frontGlass, 'glass_front', {
+    glassW: 2.42,
+    glassH: 1.48,
+    isPlaneGlass: true,
+    isMainWindshield: true,
+  });
   g.add(frontGlass);
 
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.42, 0.1, 3, 2, 1), darkMat);
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.42, 0.1, 4, 2, 2), darkMat);
   grille.position.set(0, 1.05, -4.32);
   grille.userData.deformable = true;
-  const blueBumper = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.3, 0.18, 4, 2, 2), darkMat);
+  tagDamagePart(grille, 'grille');
+  const blueBumper = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.3, 0.18, 6, 2, 2), darkMat);
   blueBumper.position.set(0, 0.68, -4.33);
   blueBumper.userData.deformable = true;
   tagDamagePart(blueBumper, 'bumper_front');
@@ -4213,9 +4256,9 @@ export function buildJustBlueBus(busName = 'টগর'): THREE.Group {
     tl.userData.lightSide = hx < 0 ? -1 : 1;
     g.add(tl);
   });
-  const rearWin = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.78, 0.08), glassMat);
-  rearWin.position.set(0, 2.42, 4.31);
-  tagDamagePart(rearWin, 'glass_rear', { glassW: 2.15, glassH: 0.78, glassD: 0.08 });
+  const rearWin = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 0.78), glassMat);
+  rearWin.position.set(0, 2.42, 4.315);
+  tagDamagePart(rearWin, 'glass_rear', { glassW: 2.15, glassH: 0.78, isPlaneGlass: true });
   const rearHatchPivot = new THREE.Group();
   rearHatchPivot.position.set(0, 1.56, 4.31);
   const rearHatch = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.76, 0.08), blueMat);
@@ -4267,7 +4310,7 @@ export function buildJustDoubleDeckerBus(busName = 'সূর্যমুখী'
   // Hollow 2-deck body shell
   buildSegmentedBusBody(g, width, 0.545, lowerFloorY, frontZ, rearZ, doorZMin, doorZMax, doorSillY, lowerFloorY, redMat);
   const wallT = 0.11;
-  const lowCowl = new THREE.Mesh(new THREE.BoxGeometry(width, 0.5, 0.22, 4, 2, 1), redMat);
+  const lowCowl = new THREE.Mesh(new THREE.BoxGeometry(width, 0.5, 0.22, 6, 2, 2), redMat);
   lowCowl.position.set(0, lowerFloorY + 0.25, frontZ + 0.11);
   lowCowl.userData.deformable = true;
   const lowRear = new THREE.Mesh(new THREE.BoxGeometry(width, 0.78, 0.24, 4, 2, 1), redMat);
@@ -4282,7 +4325,7 @@ export function buildJustDoubleDeckerBus(busName = 'সূর্যমুখী'
 
   const midDeckSlab = new THREE.Mesh(new THREE.BoxGeometry(width, 0.22, totalLen, 4, 1, 8), redMat);
   midDeckSlab.position.set(0, 2.75, 0);
-  const frontFascia = new THREE.Mesh(new THREE.BoxGeometry(width, 0.88, 0.24, 4, 2, 1), redMat);
+  const frontFascia = new THREE.Mesh(new THREE.BoxGeometry(width, 0.88, 0.24, 6, 2, 2), redMat);
   frontFascia.position.set(0, 3.08, frontZ + 0.12);
   frontFascia.userData.deformable = true;
 
@@ -4301,8 +4344,9 @@ export function buildJustDoubleDeckerBus(busName = 'সূর্যমুখী'
 
   [-1, 1].forEach((side) => {
     const px = side * (halfW - 0.065);
-    const lowA = new THREE.Mesh(new THREE.BoxGeometry(0.13, 1.2, 0.16), redMat);
+    const lowA = new THREE.Mesh(new THREE.BoxGeometry(0.13, 1.2, 0.16, 1, 3, 2), redMat);
     lowA.position.set(px, 2.06, frontZ + 0.08);
+    lowA.userData.deformable = true;
     const upA = new THREE.Mesh(new THREE.BoxGeometry(0.13, 1.0, 0.16), redMat);
     upA.position.set(px, 3.98, frontZ + 0.08);
     const rearP = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.75, 0.18), redMat);
@@ -4340,31 +4384,57 @@ export function buildJustDoubleDeckerBus(busName = 'সূর্যমুখী'
   rightSide.userData.deformable = true;
   g.add(leftSide, rightSide);
 
-  // Breakable lower & upper side window strips behind the cutout livery
-  [-1, 1].forEach((side) => {
+  // Individual breakable lower & upper side window bays behind the cutout livery
+  ([-1, 1] as const).forEach((side) => {
     const gx = side * (halfW - 0.01);
-    const lowWinLen = side < 0 ? 3.55 - (-2.95) : 6.2;
-    const lowWinZ = side < 0 ? 0.3 : 0.0;
-    const lowSideWin = new THREE.Mesh(new THREE.PlaneGeometry(lowWinLen, 0.82), glassMat);
-    lowSideWin.position.set(gx, 2.13, lowWinZ);
-    lowSideWin.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-    tagDamagePart(lowSideWin, side < 0 ? 'glass_left' : 'glass_right', {
-      glassW: lowWinLen,
-      glassH: 0.82,
-      glassSide: side,
-    });
+    const dp = side < 0 ? 'glass_left' : 'glass_right';
+    const rotY = side > 0 ? Math.PI / 2 : -Math.PI / 2;
 
-    const upWinLen = side < 0 ? 4.1 - doorZMax : 8.2;
-    const upWinZ = side < 0 ? (doorZMax + 4.1) * 0.5 : 0;
-    const upSideWin = new THREE.Mesh(new THREE.PlaneGeometry(upWinLen, 0.88), glassMat);
-    upSideWin.position.set(gx, 4.0, upWinZ);
-    upSideWin.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-    tagDamagePart(upSideWin, side < 0 ? 'glass_left' : 'glass_right', {
-      glassW: upWinLen,
-      glassH: 0.88,
-      glassSide: side,
-    });
-    g.add(lowSideWin, upSideWin);
+    const lowBounds = side < 0
+      ? [-2.95, -1.65, -0.35, 0.95, 2.25, 3.55]
+      : [-3.1, -1.86, -0.62, 0.62, 1.86, 3.1];
+    for (let bi = 0; bi < lowBounds.length - 1; bi++) {
+      const z0 = lowBounds[bi] + 0.03;
+      const z1 = lowBounds[bi + 1] - 0.03;
+      const bayLen = z1 - z0;
+      const midZ = (z0 + z1) * 0.5;
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(bayLen, 0.82), glassMat);
+      pane.position.set(gx, 2.13, midZ);
+      pane.rotation.y = rotY;
+      tagDamagePart(pane, dp, {
+        glassW: bayLen,
+        glassH: 0.82,
+        glassSide: side,
+        isPlaneGlass: true,
+        winIndex: bi,
+        paneZ: midZ,
+        isUpperDeck: false,
+      });
+      g.add(pane);
+    }
+
+    const upBounds = side < 0
+      ? [-3.25, -1.78, -0.31, 1.16, 2.63, 4.1]
+      : [-4.1, -2.73, -1.36, 0.0, 1.37, 2.74, 4.1];
+    for (let bi = 0; bi < upBounds.length - 1; bi++) {
+      const z0 = upBounds[bi] + 0.03;
+      const z1 = upBounds[bi + 1] - 0.03;
+      const bayLen = z1 - z0;
+      const midZ = (z0 + z1) * 0.5;
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(bayLen, 0.88), glassMat);
+      pane.position.set(gx, 4.0, midZ);
+      pane.rotation.y = rotY;
+      tagDamagePart(pane, dp, {
+        glassW: bayLen,
+        glassH: 0.88,
+        glassSide: side,
+        isPlaneGlass: true,
+        winIndex: bi,
+        paneZ: midZ,
+        isUpperDeck: true,
+      });
+      g.add(pane);
+    }
   });
 
   const doorSpec = buildBusDoorBay(
@@ -4390,7 +4460,12 @@ export function buildJustDoubleDeckerBus(busName = 'সূর্যমুখী'
   const upperGlass = new THREE.Mesh(new THREE.PlaneGeometry(2.18, 0.85), glassMat);
   upperGlass.position.set(0, 3.95, -4.47);
   upperGlass.rotation.y = Math.PI;
-  tagDamagePart(upperGlass, 'glass_front', { glassW: 2.18, glassH: 0.85, isPlaneGlass: true });
+  tagDamagePart(upperGlass, 'glass_front', {
+    glassW: 2.18,
+    glassH: 0.85,
+    isPlaneGlass: true,
+    isUpperWindshield: true,
+  });
   g.add(upperFrame, upperGlass);
 
   const board = new THREE.Mesh(
@@ -4404,26 +4479,41 @@ export function buildJustDoubleDeckerBus(busName = 'সূর্যমুখী'
   const lowerGlass = new THREE.Mesh(new THREE.PlaneGeometry(2.42, 1.15), glassMat);
   lowerGlass.position.set(0, 2.04, -4.46);
   lowerGlass.rotation.y = Math.PI;
-  lowerGlass.userData.deformable = true;
-  tagDamagePart(lowerGlass, 'glass_front', { glassW: 2.42, glassH: 1.15, isPlaneGlass: true });
+  tagDamagePart(lowerGlass, 'glass_front', {
+    glassW: 2.42,
+    glassH: 1.15,
+    isPlaneGlass: true,
+    isMainWindshield: true,
+  });
   g.add(lowerGlass);
 
   // Rear lower & upper breakable windows
   const rearWinLow = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 0.78), glassMat);
   rearWinLow.position.set(0, 2.18, 4.46);
-  tagDamagePart(rearWinLow, 'glass_rear', { glassW: 2.15, glassH: 0.78, isPlaneGlass: true });
+  tagDamagePart(rearWinLow, 'glass_rear', {
+    glassW: 2.15,
+    glassH: 0.78,
+    isPlaneGlass: true,
+    isMainRearGlass: true,
+  });
   const rearWinUp = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 0.84), glassMat);
   rearWinUp.position.set(0, 3.98, 4.46);
-  tagDamagePart(rearWinUp, 'glass_rear', { glassW: 2.15, glassH: 0.84, isPlaneGlass: true });
+  tagDamagePart(rearWinUp, 'glass_rear', {
+    glassW: 2.15,
+    glassH: 0.84,
+    isPlaneGlass: true,
+    isUpperDeck: true,
+  });
   g.add(rearWinLow, rearWinUp);
 
-  const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.78, 0.42, 0.22, 4, 2, 2), darkMat);
+  const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.78, 0.42, 0.22, 6, 2, 2), darkMat);
   bumper.position.set(0, 0.76, -4.48);
   bumper.userData.deformable = true;
   tagDamagePart(bumper, 'bumper_front');
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.48, 0.1, 3, 2, 1), darkMat);
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.48, 0.1, 4, 2, 2), darkMat);
   grille.position.set(0, 1.14, -4.46);
   grille.userData.deformable = true;
+  tagDamagePart(grille, 'grille');
   g.add(bumper, grille);
 
   const tlMat = new THREE.MeshBasicMaterial({ map: getCarTaillightTexture() });
@@ -4528,18 +4618,45 @@ export function buildLocalBus(busName = 'রূপসা এক্সপ্র�
   rightSide.userData.deformable = true;
   g.add(leftSide, rightSide);
 
-  const leftWinLen = 3.85 - doorZMax;
-  const leftWinStrip = new THREE.Mesh(new THREE.PlaneGeometry(leftWinLen, 0.88, 6, 2), glassMat);
-  leftWinStrip.position.set(-1.305, 2.38, (doorZMax + 3.85) * 0.5);
-  leftWinStrip.rotation.y = -Math.PI / 2;
-  leftWinStrip.userData.deformable = true;
-  tagDamagePart(leftWinStrip, 'glass_left', { glassW: leftWinLen, glassH: 0.88, glassSide: -1 });
-  const rightWinStrip = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 0.88, 8, 2), glassMat);
-  rightWinStrip.position.set(1.305, 2.38, 0.1);
-  rightWinStrip.rotation.y = Math.PI / 2;
-  rightWinStrip.userData.deformable = true;
-  tagDamagePart(rightWinStrip, 'glass_right', { glassW: 7.5, glassH: 0.88, glassSide: 1 });
-  g.add(leftWinStrip, rightWinStrip);
+  const rightBayBounds = [-3.9, -2.85, -1.5, -0.15, 1.2, 2.55, 3.9];
+  for (let bi = 0; bi < rightBayBounds.length - 1; bi++) {
+    const z0 = rightBayBounds[bi] + 0.03;
+    const z1 = rightBayBounds[bi + 1] - 0.03;
+    const bayLen = z1 - z0;
+    const midZ = (z0 + z1) * 0.5;
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(bayLen, 0.88), glassMat);
+    pane.position.set(1.305, 2.38, midZ);
+    pane.rotation.y = Math.PI / 2;
+    tagDamagePart(pane, 'glass_right', {
+      glassW: bayLen,
+      glassH: 0.88,
+      glassSide: 1,
+      isPlaneGlass: true,
+      winIndex: bi,
+      paneZ: midZ,
+    });
+    g.add(pane);
+  }
+
+  const leftBayBounds = [doorZMax + 0.05, -1.6, -0.2, 1.2, 2.55, 3.9];
+  for (let bi = 0; bi < leftBayBounds.length - 1; bi++) {
+    const z0 = leftBayBounds[bi] + 0.03;
+    const z1 = leftBayBounds[bi + 1] - 0.03;
+    const bayLen = z1 - z0;
+    const midZ = (z0 + z1) * 0.5;
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(bayLen, 0.88), glassMat);
+    pane.position.set(-1.305, 2.38, midZ);
+    pane.rotation.y = -Math.PI / 2;
+    tagDamagePart(pane, 'glass_left', {
+      glassW: bayLen,
+      glassH: 0.88,
+      glassSide: -1,
+      isPlaneGlass: true,
+      winIndex: bi,
+      paneZ: midZ,
+    });
+    g.add(pane);
+  }
 
   const doorSpec = buildBusDoorBay(
     g,
@@ -4569,14 +4686,19 @@ export function buildLocalBus(busName = 'রূপসা এক্সপ্র�
   );
   frontGlass.position.set(0, 2.18, -4.12);
   frontGlass.rotation.y = Math.PI;
-  frontGlass.userData.deformable = true;
-  tagDamagePart(frontGlass, 'glass_front', { glassW: 2.35, glassH: 1.42, isPlaneGlass: true });
+  tagDamagePart(frontGlass, 'glass_front', {
+    glassW: 2.35,
+    glassH: 1.42,
+    isPlaneGlass: true,
+    isMainWindshield: true,
+  });
   g.add(frontGlass);
 
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.4, 0.12, 3, 2, 1), darkMat);
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.4, 0.12, 4, 2, 2), darkMat);
   grille.position.set(0, 1.0, -4.12);
   grille.userData.deformable = true;
-  const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.62, 0.34, 0.2, 4, 2, 2), darkMat);
+  tagDamagePart(grille, 'grille');
+  const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.62, 0.34, 0.2, 6, 2, 2), darkMat);
   bumper.position.set(0, 0.66, -4.14);
   bumper.userData.deformable = true;
   tagDamagePart(bumper, 'bumper_front');
@@ -4609,9 +4731,9 @@ export function buildLocalBus(busName = 'রূপসা এক্সপ্র�
     tagDamagePart(mirrorGrp, side < 0 ? 'mirror_left' : 'mirror_right');
     g.add(hl, ind, tl, mirrorGrp);
   });
-  const rearWin = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.74, 0.08), glassMat);
-  rearWin.position.set(0, 2.34, 4.11);
-  tagDamagePart(rearWin, 'glass_rear', { glassW: 2.08, glassH: 0.74, glassD: 0.08 });
+  const rearWin = new THREE.Mesh(new THREE.PlaneGeometry(2.08, 0.74), glassMat);
+  rearWin.position.set(0, 2.34, 4.115);
+  tagDamagePart(rearWin, 'glass_rear', { glassW: 2.08, glassH: 0.74, isPlaneGlass: true });
   const localRearHatch = new THREE.Group();
   localRearHatch.position.set(0, 1.5, 4.11);
   const localHatchDoor = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.72, 0.08), greenMat);
@@ -4702,7 +4824,7 @@ export function buildMotorcycle(): THREE.Group {
   );
   visor.position.set(0, 1.09, -0.51);
   visor.rotation.x = -0.45;
-  tagDamagePart(visor, 'glass_front', { glassW: 0.22, glassH: 0.18, glassD: 0.04 });
+  tagDamagePart(visor, 'glass_front', { glassW: 0.22, glassH: 0.18, glassD: 0.04, isMainWindshield: true });
   const headlight = new THREE.Mesh(
     new THREE.BoxGeometry(0.2, 0.12, 0.06),
     new THREE.MeshBasicMaterial({ color: 0xfef08a })
@@ -4846,10 +4968,16 @@ export function buildCNG(): THREE.Group {
   g.add(cngEngineBay, rearHatchPivot);
 
   // Windshield frame & clear glass + A-pillars + iconic metallic side safety cages!
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.72, 0.06), glassMat);
+  const windshield = new THREE.Mesh(new THREE.PlaneGeometry(1.14, 0.72), glassMat);
   windshield.position.set(0, 1.34, -0.92);
-  windshield.rotation.x = 0.32;
-  tagDamagePart(windshield, 'glass_front', { glassW: 1.14, glassH: 0.72, glassD: 0.06 });
+  windshield.rotation.order = 'XYZ';
+  windshield.rotation.set(0.32, Math.PI, 0);
+  tagDamagePart(windshield, 'glass_front', {
+    glassW: 1.14,
+    glassH: 0.72,
+    isPlaneGlass: true,
+    isMainWindshield: true,
+  });
   g.add(windshield);
 
   [-0.64, 0.64].forEach((sx) => {
@@ -5153,7 +5281,12 @@ function buildSedanCar(isVip: boolean): THREE.Group {
   frontGlass.rotation.order = 'YXZ';
   frontGlass.rotation.y = Math.PI;
   frontGlass.rotation.x = 0.84;
-  tagDamagePart(frontGlass, 'glass_front', { glassW: w - 0.34, glassH: 0.78, isPlaneGlass: true });
+  tagDamagePart(frontGlass, 'glass_front', {
+    glassW: w - 0.34,
+    glassH: 0.78,
+    isPlaneGlass: true,
+    isMainWindshield: true,
+  });
 
   const rearGlass = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.36, 0.84), glassMat);
   rearGlass.position.set(0, 1.2, 0.96 * scaleZ);
@@ -5200,13 +5333,28 @@ function buildSedanCar(isVip: boolean): THREE.Group {
     const visor = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 1.65 * scaleZ), trimBlackMat);
     visor.position.set(sx + side * 0.01, 1.33, 0.14 * scaleZ);
 
-    const sideWinPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.56 * scaleZ, 0.38), glassMat);
-    sideWinPlane.position.set(side * (halfW - 0.055), 1.15, 0.14 * scaleZ);
-    sideWinPlane.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-    tagDamagePart(sideWinPlane, side < 0 ? 'glass_left' : 'glass_right', {
-      glassW: 1.56 * scaleZ,
+    const sideWinFront = new THREE.Mesh(new THREE.PlaneGeometry(0.66 * scaleZ, 0.38), glassMat);
+    sideWinFront.position.set(side * (halfW - 0.055), 1.15, -0.31 * scaleZ);
+    sideWinFront.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+    tagDamagePart(sideWinFront, side < 0 ? 'glass_left' : 'glass_right', {
+      glassW: 0.66 * scaleZ,
       glassH: 0.38,
       glassSide: side,
+      isPlaneGlass: true,
+      winIndex: 0,
+      paneZ: -0.31 * scaleZ,
+    });
+
+    const sideWinRear = new THREE.Mesh(new THREE.PlaneGeometry(0.84 * scaleZ, 0.38), glassMat);
+    sideWinRear.position.set(side * (halfW - 0.055), 1.15, 0.48 * scaleZ);
+    sideWinRear.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+    tagDamagePart(sideWinRear, side < 0 ? 'glass_left' : 'glass_right', {
+      glassW: 0.84 * scaleZ,
+      glassH: 0.38,
+      glassSide: side,
+      isPlaneGlass: true,
+      winIndex: 1,
+      paneZ: 0.48 * scaleZ,
     });
 
     // Body-colored side mirrors on black stalks
@@ -5240,7 +5388,7 @@ function buildSedanCar(isVip: boolean): THREE.Group {
     const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 2.04 * scaleZ), trimBlackMat);
     skirt.position.set(side * (halfW - 0.02), 0.27, 0);
 
-    g.add(bPillar, beltTrim, visor, sideWinPlane, mirrorGrp, skirt);
+    g.add(bPillar, beltTrim, visor, sideWinFront, sideWinRear, mirrorGrp, skirt);
   });
 
   // Front & Rear Bumper Assemblies (bend/hang/detach on collision!)
@@ -5437,7 +5585,12 @@ function buildMpvCar(isVip: boolean): THREE.Group {
   frontGlass.rotation.order = 'YXZ';
   frontGlass.rotation.y = Math.PI;
   frontGlass.rotation.x = 0.72;
-  tagDamagePart(frontGlass, 'glass_front', { glassW: w - 0.28, glassH: 0.86, isPlaneGlass: true });
+  tagDamagePart(frontGlass, 'glass_front', {
+    glassW: w - 0.28,
+    glassH: 0.86,
+    isPlaneGlass: true,
+    isMainWindshield: true,
+  });
   g.add(frontGlass);
 
   // Hinged short MPV hood
@@ -5475,14 +5628,26 @@ function buildMpvCar(isVip: boolean): THREE.Group {
       g.add(pillar);
     });
 
-    const sideWinPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.65, 0.56), glassMat);
-    sideWinPlane.position.set(side * (halfW - 0.048), 1.43, 0.45);
-    sideWinPlane.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-    tagDamagePart(sideWinPlane, side < 0 ? 'glass_left' : 'glass_right', {
-      glassW: 2.65,
-      glassH: 0.56,
-      glassSide: side,
-    });
+    const mpvWinBounds = [-0.92, -0.22, -0.14, 0.84, 0.92, 1.82];
+    const mpvWinPanes: THREE.Mesh[] = [];
+    for (let bi = 0; bi < 3; bi++) {
+      const z0 = mpvWinBounds[bi * 2];
+      const z1 = mpvWinBounds[bi * 2 + 1];
+      const bayLen = z1 - z0;
+      const midZ = (z0 + z1) * 0.5;
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(bayLen, 0.56), glassMat);
+      win.position.set(side * (halfW - 0.048), 1.43, midZ);
+      win.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+      tagDamagePart(win, side < 0 ? 'glass_left' : 'glass_right', {
+        glassW: bayLen,
+        glassH: 0.56,
+        glassSide: side,
+        isPlaneGlass: true,
+        winIndex: bi,
+        paneZ: midZ,
+      });
+      mpvWinPanes.push(win);
+    }
 
     const mirrorGrp = new THREE.Group();
     mirrorGrp.position.set(side * (halfW + 0.02), 1.16, -1.24);
@@ -5512,7 +5677,7 @@ function buildMpvCar(isVip: boolean): THREE.Group {
       g.add(dPivot);
     });
 
-    g.add(sideWinPlane, mirrorGrp, track);
+    g.add(...mpvWinPanes, mirrorGrp, track);
   });
 
   // Bold stacked Toyota Noah chrome/black grille + bumper + headlights + plates
@@ -5677,7 +5842,12 @@ function buildJimnyCar(): THREE.Group {
   frontGlass.rotation.order = 'YXZ';
   frontGlass.rotation.y = Math.PI;
   frontGlass.rotation.x = 0.44;
-  tagDamagePart(frontGlass, 'glass_front', { glassW: w - 0.28, glassH: 0.56, isPlaneGlass: true });
+  tagDamagePart(frontGlass, 'glass_front', {
+    glassW: w - 0.28,
+    glassH: 0.56,
+    isPlaneGlass: true,
+    isMainWindshield: true,
+  });
   g.add(frontGlass);
 
   // Side-hinged Jimny rear tailgate (ডিক্কি) with spare tire & rear glass!
@@ -5704,14 +5874,17 @@ function buildJimnyCar(): THREE.Group {
       [0.68, 0.72],  // rear door window
       [1.46, 0.44],  // rear quarter window
     ];
-    winPositions.forEach(([wz, wlen]) => {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.45, wlen), glassMat);
+    winPositions.forEach(([wz, wlen], wi) => {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(wlen, 0.45), glassMat);
       win.position.set(sx, 1.39, wz);
+      win.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
       tagDamagePart(win, side < 0 ? 'glass_left' : 'glass_right', {
         glassW: wlen,
         glassH: 0.45,
-        glassD: 0.035,
         glassSide: side,
+        isPlaneGlass: true,
+        winIndex: wi,
+        paneZ: wz,
       });
       g.add(win);
     });
@@ -5986,7 +6159,20 @@ export function buildTruck(): THREE.Group {
   glass.rotation.order = 'YXZ';
   glass.rotation.y = Math.PI;
   glass.rotation.x = 0.18;
-  tagDamagePart(glass, 'glass_front', { glassW: 2.04, glassH: 0.84, isPlaneGlass: true });
+  tagDamagePart(glass, 'glass_front', {
+    glassW: 2.04,
+    glassH: 0.84,
+    isPlaneGlass: true,
+    isMainWindshield: true,
+  });
+
+  const truckRearWin = new THREE.Mesh(new THREE.PlaneGeometry(1.62, 0.54), glassMat);
+  truckRearWin.position.set(0, 2.22, -1.535);
+  tagDamagePart(truckRearWin, 'glass_rear', {
+    glassW: 1.62,
+    glassH: 0.54,
+    isPlaneGlass: true,
+  });
 
   const visor = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.16, 0.34), redArtMat);
   visor.position.set(0, 2.58, -3.52);
@@ -5999,8 +6185,9 @@ export function buildTruck(): THREE.Group {
   );
   grille.position.set(0, 1.15, -3.72);
   grille.rotation.y = Math.PI;
+  tagDamagePart(grille, 'grille');
 
-  const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.3, 0.22), darkMat);
+  const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.3, 0.22, 6, 2, 2), darkMat);
   frontBumper.position.set(0, 0.68, -3.74);
   frontBumper.userData.deformable = true;
   tagDamagePart(frontBumper, 'bumper_front');
@@ -6008,7 +6195,7 @@ export function buildTruck(): THREE.Group {
   const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.26, 0.2), darkMat);
   rearBumper.position.set(0, 0.66, 3.88);
   tagDamagePart(rearBumper, 'bumper_rear');
-  g.add(glass, visor, grille, frontBumper, rearBumper);
+  g.add(glass, truckRearWin, visor, grille, frontBumper, rearBumper);
 
   const tlMat = new THREE.MeshBasicMaterial({ map: getCarTaillightTexture() });
   const truckDoors: DoorSpec[] = [];
@@ -6044,13 +6231,16 @@ export function buildTruck(): THREE.Group {
     doorWinFrameBack.position.set(0, 1.12, 0.94);
     const doorWinFrameFront = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.68, 0.08), cabMat);
     doorWinFrameFront.position.set(0, 1.12, 0.04);
-    const doorWin = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.62, 0.84), glassMat);
+    const doorWin = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.62), glassMat);
     doorWin.position.set(0, 1.13, 0.49);
+    doorWin.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
     tagDamagePart(doorWin, side < 0 ? 'glass_left' : 'glass_right', {
       glassW: 0.84,
       glassH: 0.62,
-      glassD: 0.035,
       glassSide: side,
+      isPlaneGlass: true,
+      winIndex: 0,
+      paneZ: -2.43,
     });
     const doorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.16), chromeHandleMat);
     doorHandle.position.set(side * 0.03, 0.72, 0.78);

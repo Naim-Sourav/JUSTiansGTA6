@@ -742,7 +742,7 @@ export default function App() {
         {/* FLOATING OVERLAY LAYER */}
         <div className="absolute inset-0 pointer-events-none overflow-hidden">
           {hud.guidanceText && hud.mode === 'PLAYING' && (
-            <div className="absolute top-1.5 left-1/2 -translate-x-1/2 bg-[#0b0e14]/65 border border-[#e2c275]/45 text-white px-2.5 py-0.5 rounded-lg text-[0.72rem] font-medium whitespace-nowrap max-w-[92%] truncate">
+            <div className="absolute top-1.5 left-1/2 -translate-x-1/2 bg-[#0b0e14]/75 border border-[#e2c275]/45 text-white px-2.5 py-0.5 rounded-lg text-[0.72rem] font-medium whitespace-nowrap max-w-[92%] truncate">
               {hud.guidanceText}
             </div>
           )}

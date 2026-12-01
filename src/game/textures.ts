@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 
 let maxAnisotropy = 1;
-let cachedScrapeTex: THREE.CanvasTexture | null = null;
-let cachedCrackTex: THREE.CanvasTexture | null = null;
+const cachedPaintScrapeTex: Record<number, THREE.CanvasTexture> = {};
+const cachedCrackTexVariants: Record<number, THREE.CanvasTexture> = {};
+const cachedShatterTexVariants: Record<string, THREE.CanvasTexture> = {};
+const cachedHoleAlphaVariants: Record<string, THREE.CanvasTexture> = {};
 const cachedGrilleTex: Record<string, THREE.CanvasTexture> = {};
 let cachedCarHeadlightTex: THREE.CanvasTexture | null = null;
 let cachedCarTaillightTex: THREE.CanvasTexture | null = null;
@@ -637,6 +639,56 @@ export function createTerracottaWallTexture(repX = 2, repY = 3): THREE.CanvasTex
   return finalizeColorTexture(c, repX, repY);
 }
 
+export function createBrickPlasterTexture(
+  baseHex: string,
+  trimHex: string,
+  repX = 2,
+  repY = 2
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle horizontal floor band & concrete slab trim
+  ctx.fillStyle = trimHex;
+  ctx.fillRect(0, 0, 256, 14);
+  ctx.fillRect(0, 124, 256, 10);
+
+  // Subtle weathered plaster grain
+  for (let i = 0; i < 420; i++) {
+    const x = (i * 73) % 256;
+    const y = (i * 137) % 256;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.035)' : 'rgba(255,255,255,0.035)';
+    ctx.fillRect(x, y, 3, 2);
+  }
+
+  // Two rows of simple recessed apartment/shop windows with grille bars
+  const winCols = [26, 98, 174];
+  const winRows = [30, 152];
+  for (const wy of winRows) {
+    for (const wx of winCols) {
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(wx, wy, 48, 56);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(wx + 3, wy + 3, 42, 50);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(wx + 1, wy + 1, 46, 54);
+      ctx.beginPath();
+      ctx.moveTo(wx + 24, wy + 2);
+      ctx.lineTo(wx + 24, wy + 54);
+      ctx.moveTo(wx + 2, wy + 28);
+      ctx.lineTo(wx + 46, wy + 28);
+      ctx.stroke();
+    }
+  }
+
+  return finalizeColorTexture(c, repX, repY);
+}
+
 export function createJustSignTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 1024;
@@ -820,88 +872,542 @@ export function createCampusSignboard(text: string, bg = '#0f172a', fg = '#facc1
   return finalizeColorTexture(c);
 }
 
-export function getScrapeDecalTexture(): THREE.CanvasTexture {
-  if (cachedScrapeTex) return cachedScrapeTex;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  ctx.clearRect(0, 0, 256, 256);
-
-  const grad = ctx.createRadialGradient(128, 128, 14, 128, 128, 118);
-  grad.addColorStop(0, 'rgba(12, 16, 22, 0.78)');
-  grad.addColorStop(0.55, 'rgba(26, 32, 42, 0.44)');
-  grad.addColorStop(1, 'rgba(26, 32, 42, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
-
-  ctx.strokeStyle = 'rgba(15, 19, 26, 0.85)';
-  ctx.lineWidth = 3.5;
-  for (let i = 0; i < 8; i++) {
-    ctx.beginPath();
-    const sx = 55 + Math.random() * 145;
-    const sy = 55 + Math.random() * 145;
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(sx + (Math.random() - 0.5) * 95, sy + (Math.random() - 0.5) * 45);
-    ctx.stroke();
-  }
-
-  ctx.strokeStyle = 'rgba(226, 232, 240, 0.82)';
-  ctx.lineWidth = 2.2;
-  for (let i = 0; i < 16; i++) {
-    ctx.beginPath();
-    const sx = 45 + Math.random() * 160;
-    const sy = 65 + Math.random() * 125;
-    const len = 35 + Math.random() * 70;
-    ctx.moveTo(sx - len * 0.5, sy);
-    ctx.lineTo(sx + len * 0.5, sy + (Math.random() - 0.5) * 16);
-    ctx.stroke();
-  }
-
-  cachedScrapeTex = finalizeColorTexture(c);
-  return cachedScrapeTex;
+function makeSeededRand(seed: number): () => number {
+  let s = (seed + 1) * 1664525 + 1013904223;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
 }
 
-export function getCrackedGlassTexture(): THREE.CanvasTexture {
-  if (cachedCrackTex) return cachedCrackTex;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  ctx.clearRect(0, 0, 256, 256);
+export function getPaintScrapeTexture(variant = 0): THREE.CanvasTexture {
+  const v = ((Math.floor(variant) % 3) + 3) % 3;
+  if (cachedPaintScrapeTex[v]) return cachedPaintScrapeTex[v];
 
-  const cx = 128;
-  const cy = 128;
-  ctx.strokeStyle = 'rgba(241, 245, 249, 0.92)';
-  ctx.lineWidth = 2.2;
-  for (let a = 0; a < 14; a++) {
-    const ang = (a / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
-    const len = 65 + Math.random() * 58;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 192;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 512, 192);
+
+  const rand = makeSeededRand(701 + v * 97);
+  const centerY = 96 + (v - 1) * 8;
+
+  // 1. Dark curled chipped-paint outer border along the longitudinal scrape band
+  for (let pass = 0; pass < 3; pass++) {
     ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    const midX = cx + Math.cos(ang) * len * 0.5 + (Math.random() - 0.5) * 14;
-    const midY = cy + Math.sin(ang) * len * 0.5 + (Math.random() - 0.5) * 14;
-    ctx.lineTo(midX, midY);
-    ctx.lineTo(cx + Math.cos(ang) * len, cy + Math.sin(ang) * len);
+    const topPts: Array<[number, number]> = [];
+    const botPts: Array<[number, number]> = [];
+    const steps = 18;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = 18 + t * 476;
+      const env = Math.sin(Math.pow(t, 0.85) * Math.PI);
+      const halfH = (22 + env * 34) * (pass === 0 ? 1.0 : pass === 1 ? 0.76 : 0.46);
+      const jitterT = (rand() - 0.5) * 18 * env;
+      const jitterB = (rand() - 0.5) * 18 * env;
+      topPts.push([x, centerY - halfH + jitterT]);
+      botPts.push([x, centerY + halfH + jitterB]);
+    }
+    ctx.moveTo(topPts[0][0], topPts[0][1]);
+    for (let i = 1; i < topPts.length; i++) ctx.lineTo(topPts[i][0], topPts[i][1]);
+    for (let i = botPts.length - 1; i >= 0; i--) ctx.lineTo(botPts[i][0], botPts[i][1]);
+    ctx.closePath();
+
+    if (pass === 0) {
+      // Dark paint-edge lip / rubber transfer shadow
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    } else if (pass === 1) {
+      // Exposed chalky grey-white automotive primer undercoat
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.88)';
+    } else {
+      // Exposed bare stamped steel / sheet metal core
+      const metalGrad = ctx.createLinearGradient(0, centerY - 24, 0, centerY + 24);
+      metalGrad.addColorStop(0, 'rgba(100, 116, 139, 0.94)');
+      metalGrad.addColorStop(0.5, 'rgba(148, 163, 184, 0.96)');
+      metalGrad.addColorStop(1, 'rgba(71, 85, 105, 0.94)');
+      ctx.fillStyle = metalGrad;
+    }
+    ctx.fill();
+  }
+
+  // 2. Jagged paint-chip flakes peeling away around the primer & metal scar
+  for (let i = 0; i < 42; i++) {
+    const fx = 28 + rand() * 456;
+    const fy = centerY + (rand() - 0.5) * 92;
+    const fw = 6 + rand() * 22;
+    const fh = 3 + rand() * 9;
+    ctx.fillStyle =
+      i % 3 === 0
+        ? 'rgba(241, 245, 249, 0.85)'
+        : i % 3 === 1
+          ? 'rgba(15, 23, 42, 0.72)'
+          : 'rgba(148, 163, 184, 0.82)';
+    ctx.beginPath();
+    ctx.moveTo(fx, fy);
+    ctx.lineTo(fx + fw * 0.6, fy - fh * 0.5);
+    ctx.lineTo(fx + fw, fy + fh * 0.3);
+    ctx.lineTo(fx + fw * 0.3, fy + fh);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 3. Sharp bright bare-metal gouges & dark abrasion grooves running horizontally
+  for (let i = 0; i < 32; i++) {
+    const sx = 24 + rand() * 260;
+    const len = 70 + rand() * 195;
+    const sy = centerY + (rand() - 0.5) * 68;
+    const tilt = (rand() - 0.5) * 10;
+    ctx.strokeStyle =
+      i % 3 === 0
+        ? 'rgba(248, 250, 252, 0.92)'
+        : i % 3 === 1
+          ? 'rgba(15, 23, 42, 0.76)'
+          : 'rgba(226, 232, 240, 0.78)';
+    ctx.lineWidth = i % 4 === 0 ? 2.6 : 1.4;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(Math.min(498, sx + len), sy + tilt);
     ctx.stroke();
   }
-  ctx.lineWidth = 1.4;
-  [26, 52, 82].forEach((r) => {
-    ctx.beginPath();
-    for (let s = 0; s <= 12; s++) {
-      const ang = (s / 12) * Math.PI * 2;
-      const rr = r + (Math.random() - 0.5) * 9;
-      const px = cx + Math.cos(ang) * rr;
-      const py = cy + Math.sin(ang) * rr;
-      if (s === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+
+  // 4. Subtle light rust / wall dust tint in deepest scratches
+  for (let i = 0; i < 10; i++) {
+    const rx = 80 + rand() * 340;
+    const ry = centerY + (rand() - 0.5) * 34;
+    ctx.fillStyle = 'rgba(180, 120, 72, 0.28)';
+    ctx.fillRect(rx, ry, 14 + rand() * 28, 3 + rand() * 5);
+  }
+
+  cachedPaintScrapeTex[v] = finalizeColorTexture(c);
+  return cachedPaintScrapeTex[v];
+}
+
+export function getScrapeDecalTexture(): THREE.CanvasTexture {
+  return getPaintScrapeTexture(0);
+}
+
+function drawJaggedCrackPolyline(
+  ctx: CanvasRenderingContext2D,
+  pts: Array<[number, number]>,
+  width: number,
+  alpha: number
+): void {
+  if (pts.length < 2) return;
+  ctx.strokeStyle = `rgba(241, 245, 249, ${alpha})`;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'miter';
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    ctx.lineTo(pts[i][0], pts[i][1]);
+  }
+  ctx.stroke();
+}
+
+function buildStressSeam(
+  sx: number,
+  sy: number,
+  ex: number,
+  ey: number,
+  segs: number,
+  jag: number,
+  rand: () => number
+): Array<[number, number]> {
+  const pts: Array<[number, number]> = [[sx, sy]];
+  const dx = ex - sx;
+  const dy = ey - sy;
+  const len = Math.max(1, Math.hypot(dx, dy));
+  const px = -dy / len;
+  const py = dx / len;
+  for (let i = 1; i < segs; i++) {
+    const t = i / segs;
+    const offset = (rand() - 0.5) * jag;
+    pts.push([sx + dx * t + px * offset, sy + dy * t + py * offset]);
+  }
+  pts.push([ex, ey]);
+  return pts;
+}
+
+export function getCrackedGlassTexture(variant = 0): THREE.CanvasTexture {
+  const v = ((Math.floor(variant) % 6) + 6) % 6;
+  if (cachedCrackTexVariants[v]) return cachedCrackTexVariants[v];
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 512, 256);
+
+  const rand = makeSeededRand(1300 + v * 173);
+
+  // Subtle milky laminated PVB edge separation along frame-compression corner/edge (varies per variant)
+  const cornerX = v % 2 === 0 ? 0 : 512;
+  const cornerY = v < 3 ? 256 : 0;
+  const edgeGrad = ctx.createLinearGradient(
+    cornerX,
+    cornerY,
+    cornerX === 0 ? 185 : 327,
+    cornerY === 256 ? 105 : 151
+  );
+  edgeGrad.addColorStop(0, 'rgba(226, 232, 240, 0.36)');
+  edgeGrad.addColorStop(1, 'rgba(226, 232, 240, 0)');
+  ctx.fillStyle = edgeGrad;
+  ctx.fillRect(cornerX === 0 ? 0 : 320, cornerY === 256 ? 105 : 0, 192, 151);
+
+  // Variant-specific asymmetric frame-compression crack topologies (NO circular rings!)
+  const anchors: Array<[number, number]> = [
+    [28, 256],
+    [482, 256],
+    [164, 256],
+    [36, 0],
+    [468, 0],
+    [0, 128],
+  ];
+  const [ax, ay] = anchors[v];
+
+  const mainSeams: Array<Array<[number, number]>> = [];
+  for (let i = 0; i < 5; i++) {
+    const tx = i === 0 ? 220 + rand() * 140 : i === 1 ? 512 - ax * 0.5 : rand() * 512;
+    const ty = ay === 256 ? rand() * 150 : ay === 0 ? 110 + rand() * 146 : rand() * 256;
+    mainSeams.push(buildStressSeam(ax + (rand() - 0.5) * 44, ay, tx, ty, 6, 24, rand));
+  }
+  // Opposite frame stress fracture
+  const ox = ax < 256 ? 492 - rand() * 70 : 20 + rand() * 70;
+  const oy = ay === 256 ? 256 : 0;
+  mainSeams.push(buildStressSeam(ox, oy, 256 + (rand() - 0.5) * 140, 128 + (rand() - 0.5) * 80, 5, 20, rand));
+
+  mainSeams.forEach((seam) => {
+    drawJaggedCrackPolyline(ctx, seam, 2.25, 0.9);
+    // Sharp angular Y-branches propagating off stress seams
+    const mid = seam[Math.floor(seam.length * 0.5)];
+    if (mid) {
+      const bx = Math.max(0, Math.min(512, mid[0] + (rand() - 0.5) * 165));
+      const by = Math.max(0, Math.min(256, mid[1] + (rand() - 0.5) * 145));
+      drawJaggedCrackPolyline(ctx, buildStressSeam(mid[0], mid[1], bx, by, 4, 16, rand), 1.4, 0.78);
     }
-    ctx.closePath();
-    ctx.stroke();
+    const qtr = seam[Math.floor(seam.length * 0.28)];
+    if (qtr) {
+      const bx = Math.max(0, Math.min(512, qtr[0] + (rand() - 0.5) * 130));
+      const by = Math.max(0, Math.min(256, qtr[1] + (rand() - 0.5) * 120));
+      drawJaggedCrackPolyline(ctx, buildStressSeam(qtr[0], qtr[1], bx, by, 3, 14, rand), 1.25, 0.72);
+    }
   });
 
-  cachedCrackTex = finalizeColorTexture(c);
-  return cachedCrackTex;
+  // Fine crystalline micro-hash ticks along stressed lower/upper frame edge
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.65)';
+  ctx.lineWidth = 1.0;
+  for (let i = 0; i < 32; i++) {
+    const bx = ((i * 73 + v * 37) % 480) + 16;
+    const by = ay === 0 ? 6 + ((i * 41) % 102) : 148 + ((i * 41) % 102);
+    const ang = ((i % 5) - 2) * 0.42 + (i % 2 === 0 ? 0.5 : -0.65);
+    const len = 10 + (i % 4) * 6;
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx + Math.cos(ang) * len, by + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+
+  cachedCrackTexVariants[v] = finalizeColorTexture(c);
+  return cachedCrackTexVariants[v];
+}
+
+// Shared jagged glass hole polygons (512x256 space) so alphaMap & shatter overlay match pixel-for-pixel
+export function getShatterHolePolygons(
+  variant: number,
+  stage: 'partial' | 'heavy'
+): Array<Array<[number, number]>> {
+  if (stage === 'partial') {
+    // 8 distinct partial breaks (leaves ~35-60% glass clinging asymmetrically in corners/edges)
+    const v = ((Math.floor(variant) % 8) + 8) % 8;
+    switch (v) {
+      case 0: // Upper-right & center-right caved gap (driver/left half still clinging)
+        return [
+          [
+            [248, 18], [336, 12], [434, 24], [492, 74], [478, 148],
+            [408, 178], [322, 166], [268, 124], [238, 72],
+          ],
+        ];
+      case 1: // Center-left opening (right side & corners remain clinging)
+        return [
+          [
+            [42, 34], [138, 18], [228, 32], [268, 86], [246, 154],
+            [178, 198], [84, 186], [28, 134], [24, 78],
+          ],
+        ];
+      case 2: // Top-center wide jagged cutout (bottom cowl & side pillars retain jagged chunks)
+        return [
+          [
+            [116, 0], [396, 0], [432, 48], [386, 118], [302, 152],
+            [214, 144], [134, 112], [88, 52],
+          ],
+        ];
+      case 3: // Diagonal center blowout + small upper-left shard void
+        return [
+          [
+            [168, 48], [274, 34], [358, 68], [378, 138], [334, 206],
+            [228, 218], [154, 174], [142, 108],
+          ],
+          [
+            [18, 18], [94, 14], [116, 62], [68, 96], [14, 72],
+          ],
+        ];
+      case 4: // Lower-right half missing (top-left & bottom-left glass intact/cracked)
+        return [
+          [
+            [216, 64], [328, 44], [452, 56], [512, 98], [512, 232],
+            [388, 242], [262, 224], [202, 156],
+          ],
+        ];
+      case 5: // Dual side-by-side voids leaving a central jagged pillar of glass
+        return [
+          [
+            [36, 26], [164, 20], [198, 78], [174, 164], [96, 188], [26, 136],
+          ],
+          [
+            [298, 34], [436, 24], [486, 84], [468, 176], [362, 196], [284, 128],
+          ],
+        ];
+      case 6: // Center-bottom jagged blowout (top header & upper corners cling)
+        return [
+          [
+            [118, 76], [218, 54], [326, 62], [412, 106], [428, 194],
+            [344, 256], [164, 256], [96, 192], [92, 128],
+          ],
+        ];
+      default: // Asymmetric left-bottom & mid opening (upper-right corner clings)
+        return [
+          [
+            [0, 56], [126, 42], [234, 78], [278, 148], [244, 236],
+            [112, 246], [0, 212],
+          ],
+        ];
+    }
+  }
+
+  // 'heavy': large irregular blowout leaving ~15-28% jagged perimeter teeth & corners clinging
+  const v = ((Math.floor(variant) % 6) + 6) % 6;
+  switch (v) {
+    case 0:
+      return [
+        [
+          [32, 16], [174, 24], [298, 12], [448, 22], [492, 82],
+          [476, 178], [438, 238], [308, 232], [186, 244], [52, 226],
+          [22, 146], [18, 72],
+        ],
+      ];
+    case 1:
+      return [
+        [
+          [64, 14], [238, 10], [424, 18], [496, 64], [484, 168],
+          [416, 236], [254, 242], [116, 238], [32, 198], [24, 104],
+        ],
+      ];
+    case 2:
+      return [
+        [
+          [18, 28], [146, 14], [344, 16], [472, 26], [498, 114],
+          [462, 212], [356, 244], [192, 236], [76, 242], [16, 172],
+        ],
+      ];
+    case 3:
+      return [
+        [
+          [46, 12], [214, 18], [378, 10], [486, 36], [494, 142],
+          [454, 228], [316, 246], [148, 234], [38, 224], [16, 118],
+        ],
+      ];
+    case 4:
+      return [
+        [
+          [26, 22], [186, 12], [362, 16], [484, 48], [496, 156],
+          [432, 236], [268, 244], [104, 232], [28, 184], [18, 92],
+        ],
+      ];
+    default:
+      return [
+        [
+          [52, 16], [246, 12], [408, 20], [492, 72], [486, 182],
+          [396, 242], [224, 238], [84, 242], [22, 168], [26, 78],
+        ],
+      ];
+  }
+}
+
+export function getShatteredGlassTexture(
+  variant = 0,
+  stage: 'partial' | 'heavy' = 'partial'
+): THREE.CanvasTexture {
+  const vCount = stage === 'partial' ? 8 : 6;
+  const v = ((Math.floor(variant) % vCount) + vCount) % vCount;
+  const key = `${stage}_${v}`;
+  if (cachedShatterTexVariants[key]) return cachedShatterTexVariants[key];
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 512, 256);
+
+  const rand = makeSeededRand(2900 + v * 211 + (stage === 'heavy' ? 5000 : 0));
+
+  // Asymmetric laminated PVB frosting along buckled frame edges & corners
+  const frostedPatches: Array<Array<[number, number]>> = [
+    [[0, 0], [190, 0], [148, 52], [104, 112], [58, 174], [0, 204]],
+    [[0, 146], [96, 178], [186, 214], [254, 256], [0, 256]],
+    [[512, 0], [310, 0], [354, 52], [412, 118], [468, 176], [512, 206]],
+    [[512, 160], [428, 194], [336, 224], [272, 256], [512, 256]],
+  ];
+  frostedPatches.forEach((poly, idx) => {
+    ctx.fillStyle = idx % 2 === 0 ? 'rgba(203, 213, 225, 0.36)' : 'rgba(226, 232, 240, 0.44)';
+    ctx.beginPath();
+    ctx.moveTo(poly[0][0], poly[0][1]);
+    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+    ctx.closePath();
+    ctx.fill();
+  });
+
+  // Dense angular crash stress seams & faceted shard webbing across clinging glass
+  for (let i = 0; i < 12; i++) {
+    const fromTop = i % 2 === 0;
+    const sx = (i / 11) * 512;
+    const sy = fromTop ? 0 : 256;
+    const ex = Math.max(0, Math.min(512, sx + (rand() - 0.5) * 260));
+    const ey = fromTop ? 120 + rand() * 136 : rand() * 136;
+    const seam = buildStressSeam(sx, sy, ex, ey, 5, 22, rand);
+    drawJaggedCrackPolyline(ctx, seam, 2.2, 0.9);
+    const mid = seam[2];
+    if (mid) {
+      drawJaggedCrackPolyline(
+        ctx,
+        buildStressSeam(
+          mid[0],
+          mid[1],
+          Math.max(0, Math.min(512, mid[0] + (rand() - 0.5) * 140)),
+          Math.max(0, Math.min(256, mid[1] + (rand() - 0.5) * 120)),
+          3,
+          14,
+          rand
+        ),
+        1.4,
+        0.78
+      );
+    }
+  }
+  for (let i = 0; i < 5; i++) {
+    const sy = 28 + i * 50 + (rand() - 0.5) * 16;
+    const ey = 28 + i * 50 + (rand() - 0.5) * 32;
+    drawJaggedCrackPolyline(ctx, buildStressSeam(0, sy, 512, ey, 7, 20, rand), 1.65, 0.84);
+  }
+
+  // Fine white crystalline crazing near perimeter glass
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.lineWidth = 1.05;
+  for (let i = 0; i < 64; i++) {
+    const alongEdge = i % 2 === 0;
+    const sx = alongEdge ? rand() * 496 + 8 : i % 4 === 1 ? rand() * 110 : 402 + rand() * 102;
+    const sy = alongEdge ? (i % 4 === 0 ? rand() * 68 : 188 + rand() * 64) : rand() * 244;
+    const ang = (rand() - 0.5) * 2.2;
+    const len = 10 + rand() * 24;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+
+  // Punch clean jagged hole polygons so cabin interior is truly open behind the torn glass
+  const holes = getShatterHolePolygons(v, stage);
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  holes.forEach((poly) => {
+    ctx.beginPath();
+    ctx.moveTo(poly[0][0], poly[0][1]);
+    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+    ctx.closePath();
+    ctx.fill();
+  });
+  ctx.restore();
+
+  // Sharp icy-white jagged edge highlights & triangular jutting glass teeth clinging to the rim
+  holes.forEach((poly) => {
+    drawJaggedCrackPolyline(ctx, [...poly, poly[0]], 2.8, 0.96);
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const mx = (a[0] + b[0]) * 0.5;
+      const my = (a[1] + b[1]) * 0.5;
+      const nx = a[1] - b[1];
+      const ny = b[0] - a[0];
+      const nLen = Math.max(1, Math.hypot(nx, ny));
+      // Small translucent jagged shard tooth jutting slightly along the fractured edge
+      const toothLen = Math.min(18, nLen * 0.22);
+      const tx = mx + (nx / nLen) * toothLen * 0.65;
+      const ty = my + (ny / nLen) * toothLen * 0.65;
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.68)';
+      ctx.beginPath();
+      ctx.moveTo(a[0] * 0.65 + b[0] * 0.35, a[1] * 0.65 + b[1] * 0.35);
+      ctx.lineTo(tx, ty);
+      ctx.lineTo(a[0] * 0.35 + b[0] * 0.65, a[1] * 0.35 + b[1] * 0.65);
+      ctx.closePath();
+      ctx.fill();
+      drawJaggedCrackPolyline(
+        ctx,
+        [
+          [a[0] * 0.65 + b[0] * 0.35, a[1] * 0.65 + b[1] * 0.35],
+          [tx, ty],
+          [a[0] * 0.35 + b[0] * 0.65, a[1] * 0.35 + b[1] * 0.65],
+        ],
+        1.4,
+        0.9
+      );
+    }
+  });
+
+  cachedShatterTexVariants[key] = finalizeColorTexture(c);
+  return cachedShatterTexVariants[key];
+}
+
+export function getShatteredWindshieldTexture(
+  variant = 0,
+  stage: 'partial' | 'heavy' = 'partial'
+): THREE.CanvasTexture {
+  return getShatteredGlassTexture(variant, stage);
+}
+
+export function getGlassHoleAlphaMap(
+  variant = 0,
+  stage: 'partial' | 'heavy' = 'partial'
+): THREE.CanvasTexture {
+  const vCount = stage === 'partial' ? 8 : 6;
+  const v = ((Math.floor(variant) % vCount) + vCount) % vCount;
+  const key = `${stage}_${v}`;
+  if (cachedHoleAlphaVariants[key]) return cachedHoleAlphaVariants[key];
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 512, 256);
+
+  const holes = getShatterHolePolygons(v, stage);
+  ctx.fillStyle = '#000000';
+  holes.forEach((poly) => {
+    ctx.beginPath();
+    ctx.moveTo(poly[0][0], poly[0][1]);
+    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+    ctx.closePath();
+    ctx.fill();
+  });
+
+  // AlphaMap is linear data (leave default NoColorSpace)
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = maxAnisotropy;
+  cachedHoleAlphaVariants[key] = tex;
+  return tex;
 }
 
 export function createGaugeClusterTexture(

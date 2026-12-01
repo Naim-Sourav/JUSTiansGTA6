@@ -1,24 +1,37 @@
 import * as Tone from 'tone';
-import type { DrivableVehicle } from './types';
+import type { DrivableVehicle, VehicleKind } from './types';
 
 class SoundEngine {
   public enabled = true;
   private ready = false;
   private horn: Tone.Synth | null = null;
+  private hornLow: Tone.Synth | null = null;
   private smash: Tone.NoiseSynth | null = null;
   private glassNoise: Tone.NoiseSynth | null = null;
   private skidFilter: Tone.Filter | null = null;
   private skidSynth: Tone.NoiseSynth | null = null;
+  private airBrakeFilter: Tone.Filter | null = null;
+  private airBrakeSynth: Tone.NoiseSynth | null = null;
   private chime: Tone.PolySynth | null = null;
   private buzz: Tone.MembraneSynth | null = null;
+
+  // Multi-layered procedural engine synth (supports electric, moto, cng, car, heavy diesel bus/truck)
   private engineOsc: Tone.Oscillator | null = null;
+  private engineSubOsc: Tone.Oscillator | null = null;
   private engineFilter: Tone.Filter | null = null;
   private engineGain: Tone.Gain | null = null;
+  private engineSubGain: Tone.Gain | null = null;
+  private dieselChugOsc: Tone.Oscillator | null = null;
+  private dieselChugGain: Tone.Gain | null = null;
+  private turboOsc: Tone.Oscillator | null = null;
+  private turboGain: Tone.Gain | null = null;
+
   private rainNoise: Tone.Noise | null = null;
   private rainFilter: Tone.Filter | null = null;
   private rainGain: Tone.Gain | null = null;
   private lastTrafficHornAt = 0;
   private lastSkidAt = 0;
+  private lastAirBrakeAt = 0;
 
   public async init(): Promise<void> {
     if (this.ready) return;
@@ -29,6 +42,12 @@ class SoundEngine {
         envelope: { attack: 0.01, decay: 0.12, sustain: 0.3, release: 0.1 },
       }).toDestination();
       this.horn.volume.value = -12;
+
+      this.hornLow = new Tone.Synth({
+        oscillator: { type: 'sawtooth' },
+        envelope: { attack: 0.015, decay: 0.18, sustain: 0.45, release: 0.14 },
+      }).toDestination();
+      this.hornLow.volume.value = -10;
 
       this.smash = new Tone.NoiseSynth({
         noise: { type: 'white' },
@@ -50,6 +69,14 @@ class SoundEngine {
       }).connect(this.skidFilter);
       this.skidSynth.volume.value = -16;
 
+      this.airBrakeFilter = new Tone.Filter(2300, 'bandpass').toDestination();
+      this.airBrakeFilter.Q.value = 1.4;
+      this.airBrakeSynth = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.01, decay: 0.24, sustain: 0.02, release: 0.12 },
+      }).connect(this.airBrakeFilter);
+      this.airBrakeSynth.volume.value = -17;
+
       this.chime = new Tone.PolySynth(Tone.Synth, {
         oscillator: { type: 'triangle' },
         envelope: { attack: 0.01, decay: 0.14, sustain: 0.05, release: 0.2 },
@@ -59,9 +86,23 @@ class SoundEngine {
       this.buzz = new Tone.MembraneSynth().toDestination();
       this.buzz.volume.value = -10;
 
+      // Primary engine path
       this.engineGain = new Tone.Gain(0).toDestination();
       this.engineFilter = new Tone.Filter(180, 'lowpass').connect(this.engineGain);
+      this.engineFilter.Q.value = 1.6;
       this.engineOsc = new Tone.Oscillator(42, 'sawtooth').connect(this.engineFilter).start();
+
+      // Deep cylinder sub-harmonic path (gives diesel buses real chest thump & idle rumble)
+      this.engineSubGain = new Tone.Gain(0).connect(this.engineFilter);
+      this.engineSubOsc = new Tone.Oscillator(34, 'triangle').connect(this.engineSubGain).start();
+
+      // Diesel combustion pulse LFO modulating filter cutoff for rhythmic bus idle chug
+      this.dieselChugGain = new Tone.Gain(0).connect(this.engineFilter.frequency);
+      this.dieselChugOsc = new Tone.Oscillator(9, 'sine').connect(this.dieselChugGain).start();
+
+      // Subtle turbocharger spool whistle for heavy diesel buses & trucks under load
+      this.turboGain = new Tone.Gain(0).toDestination();
+      this.turboOsc = new Tone.Oscillator(360, 'sine').connect(this.turboGain).start();
 
       this.rainGain = new Tone.Gain(0).toDestination();
       this.rainFilter = new Tone.Filter(1250, 'bandpass').connect(this.rainGain);
@@ -78,12 +119,29 @@ class SoundEngine {
     absSpeed: number,
     vehicle: DrivableVehicle | null,
     active: boolean,
-    rpmNorm?: number
+    rpmNorm?: number,
+    throttleLoad = 0
   ): void {
-    if (!this.ready || !this.engineOsc || !this.engineGain || !this.engineFilter) return;
+    if (
+      !this.ready ||
+      !this.engineOsc ||
+      !this.engineSubOsc ||
+      !this.engineGain ||
+      !this.engineSubGain ||
+      !this.engineFilter ||
+      !this.dieselChugOsc ||
+      !this.dieselChugGain ||
+      !this.turboOsc ||
+      !this.turboGain
+    ) {
+      return;
+    }
     try {
       if (!this.enabled || !active || !vehicle) {
-        this.engineGain.gain.rampTo(0, 0.12);
+        this.engineGain.gain.rampTo(0, 0.14);
+        this.engineSubGain.gain.rampTo(0, 0.14);
+        this.dieselChugGain.gain.rampTo(0, 0.12);
+        this.turboGain.gain.rampTo(0, 0.12);
         return;
       }
 
@@ -102,29 +160,62 @@ class SoundEngine {
       const speedRatio = Math.min(1.35, absSpeed / (vehicle.maxSpeed || 24));
       const normSpd =
         typeof rpmNorm === 'number'
-          ? Math.min(1.35, speedRatio * 0.35 + rpmNorm * 0.85)
+          ? Math.min(1.35, speedRatio * 0.28 + rpmNorm * 0.88)
           : speedRatio;
+      const load = Math.max(0, Math.min(1, throttleLoad));
+
+      if (profile === 'diesel') {
+        // Heavy Bangladeshi bus / truck diesel engine:
+        // Deep 36-78 Hz sub thump + 64-154 Hz combustion harmonics + rhythmic chug + soft turbo spool
+        const isDoubleDecker = vehicle.kind === 'bus_dd';
+        const isTruck = vehicle.kind === 'truck';
+        const subBase = isDoubleDecker ? 31 : isTruck ? 33 : 35;
+        const subSpan = isDoubleDecker ? 40 : 46;
+        const mainBase = isDoubleDecker ? 62 : isTruck ? 65 : 68;
+        const mainSpan = isDoubleDecker ? 82 : 94;
+
+        const targetSubFreq = subBase + normSpd * subSpan;
+        const targetFreq = mainBase + normSpd * mainSpan;
+        const targetCutoff = 145 + normSpd * 270 + load * 125;
+        const chugRate = 7.2 + normSpd * 17.5;
+        const chugDepth = 26 + (1 - Math.min(1, normSpd * 0.7)) * 34 + load * 24;
+
+        const idleVol = 0.044;
+        const activeVol = idleVol + normSpd * 0.048 + load * 0.026;
+        const targetVol = absSpeed > 0.4 || load > 0.1 ? activeVol : idleVol;
+        const subLevel = 0.88 + load * 0.28;
+        const turboFreq = 320 + normSpd * 720;
+        const turboLevel = normSpd > 0.28 ? Math.max(0, (normSpd - 0.25) * 0.011 * (0.35 + load * 0.85)) : 0;
+
+        this.engineOsc.frequency.rampTo(targetFreq, 0.09);
+        this.engineSubOsc.frequency.rampTo(targetSubFreq, 0.09);
+        this.engineSubGain.gain.rampTo(subLevel, 0.09);
+        this.engineFilter.frequency.rampTo(targetCutoff, 0.09);
+        this.engineGain.gain.rampTo(targetVol, 0.09);
+        this.dieselChugOsc.frequency.rampTo(chugRate, 0.1);
+        this.dieselChugGain.gain.rampTo(chugDepth, 0.1);
+        this.turboOsc.frequency.rampTo(turboFreq, 0.12);
+        this.turboGain.gain.rampTo(turboLevel, 0.12);
+        return;
+      }
+
+      // Non-diesel profiles
       let baseFreq = 85;
       let freqSpan = 140;
       let cutoffBase = 240;
       let cutoffSpan = 480;
       let idleVol = 0.015;
       let maxVol = 0.06;
+      let subLevel = 0.22;
 
-      if (profile === 'diesel') {
-        baseFreq = 34;
-        freqSpan = 58;
-        cutoffBase = 135;
-        cutoffSpan = 210;
-        idleVol = 0.038;
-        maxVol = 0.085;
-      } else if (profile === 'moto') {
+      if (profile === 'moto') {
         baseFreq = 68;
         freqSpan = 160;
         cutoffBase = 280;
         cutoffSpan = 520;
         idleVol = 0.02;
         maxVol = 0.065;
+        subLevel = 0.25;
       } else if (profile === 'cng') {
         baseFreq = 56;
         freqSpan = 110;
@@ -132,6 +223,7 @@ class SoundEngine {
         cutoffSpan = 340;
         idleVol = 0.022;
         maxVol = 0.055;
+        subLevel = 0.35;
       } else if (profile === 'car') {
         baseFreq = 48;
         freqSpan = 95;
@@ -139,6 +231,7 @@ class SoundEngine {
         cutoffSpan = 320;
         idleVol = 0.015;
         maxVol = 0.05;
+        subLevel = 0.42;
       } else {
         // electric Deshi Tesla
         baseFreq = 92;
@@ -147,24 +240,50 @@ class SoundEngine {
         cutoffSpan = 500;
         idleVol = 0.004;
         maxVol = 0.048;
+        subLevel = 0.08;
       }
 
       const targetFreq = baseFreq + normSpd * freqSpan;
-      const targetCutoff = cutoffBase + normSpd * cutoffSpan;
-      const targetVol = absSpeed > 0.4 ? idleVol + normSpd * maxVol : idleVol;
+      const targetCutoff = cutoffBase + normSpd * cutoffSpan + load * 90;
+      const targetVol = absSpeed > 0.4 ? idleVol + normSpd * maxVol + load * 0.012 : idleVol;
 
       this.engineOsc.frequency.rampTo(targetFreq, 0.08);
+      this.engineSubOsc.frequency.rampTo(targetFreq * 0.5, 0.08);
+      this.engineSubGain.gain.rampTo(subLevel, 0.08);
       this.engineFilter.frequency.rampTo(targetCutoff, 0.08);
       this.engineGain.gain.rampTo(targetVol, 0.08);
+      this.dieselChugGain.gain.rampTo(0, 0.08);
+      this.turboGain.gain.rampTo(0, 0.08);
     } catch {
       // Ignore transient audio ramp errors
+    }
+  }
+
+  public playAirBrake(intensity = 0.8): void {
+    if (!this.enabled || !this.ready || !this.airBrakeSynth || !this.airBrakeFilter) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastAirBrakeAt < 950) return;
+    this.lastAirBrakeAt = nowMs;
+    try {
+      const clamped = Math.max(0.3, Math.min(1, intensity));
+      this.airBrakeFilter.frequency.rampTo(2050 + clamped * 550, 0.03);
+      this.airBrakeSynth.volume.value = -22 + clamped * 6;
+      this.airBrakeSynth.triggerAttackRelease('8n');
+    } catch {
+      // ignore
     }
   }
 
   public playGearShift(isHeavy: boolean): void {
     if (!this.enabled || !this.ready || !this.buzz) return;
     try {
-      this.buzz.triggerAttackRelease(isHeavy ? 'E1' : 'A1', '64n');
+      this.buzz.triggerAttackRelease(isHeavy ? 'D1' : 'A1', isHeavy ? '32n' : '64n');
+      if (isHeavy && this.airBrakeSynth && this.airBrakeFilter) {
+        // Subtle pneumatic clutch/gear-shift puff on heavy buses
+        this.airBrakeFilter.frequency.rampTo(1850, 0.02);
+        this.airBrakeSynth.volume.value = -26;
+        this.airBrakeSynth.triggerAttackRelease('32n');
+      }
     } catch {
       // ignore
     }
@@ -201,13 +320,27 @@ class SoundEngine {
     }
   }
 
-  public playSoundBomb(): void {
+  public playSoundBomb(kind?: VehicleKind | null): void {
     if (!this.enabled || !this.ready || !this.horn) return;
     try {
       const now = Tone.now();
-      this.horn.triggerAttackRelease('G4', '16n', now);
-      this.horn.triggerAttackRelease('B4', '16n', now + 0.09);
-      this.horn.triggerAttackRelease('D5', '8n', now + 0.18);
+      if (kind === 'bus_local' || kind === 'bus_blue' || kind === 'bus_dd' || kind === 'truck') {
+        // Authentic Bangladeshi heavy bus/truck dual-tone air horn
+        this.hornLow?.triggerAttackRelease('F#2', '8n', now);
+        this.horn.triggerAttackRelease('A#2', '8n', now);
+        this.hornLow?.triggerAttackRelease('F#2', '4n', now + 0.16);
+        this.horn.triggerAttackRelease('A#2', '4n', now + 0.16);
+      } else if (kind === 'car' || kind === 'vip_car') {
+        this.chime?.triggerAttackRelease(['F4', 'A4'], '16n', now);
+        this.chime?.triggerAttackRelease(['F4', 'A4'], '8n', now + 0.11);
+      } else if (kind === 'cng' || kind === 'moto') {
+        this.chime?.triggerAttackRelease('C5', '32n', now);
+        this.chime?.triggerAttackRelease('C5', '32n', now + 0.08);
+      } else {
+        this.horn.triggerAttackRelease('G4', '16n', now);
+        this.horn.triggerAttackRelease('B4', '16n', now + 0.09);
+        this.horn.triggerAttackRelease('D5', '8n', now + 0.18);
+      }
     } catch {
       // ignore
     }
@@ -344,17 +477,29 @@ class SoundEngine {
     try {
       this.engineOsc?.stop();
       this.engineOsc?.dispose();
+      this.engineSubOsc?.stop();
+      this.engineSubOsc?.dispose();
+      this.dieselChugOsc?.stop();
+      this.dieselChugOsc?.dispose();
+      this.dieselChugGain?.dispose();
+      this.turboOsc?.stop();
+      this.turboOsc?.dispose();
+      this.turboGain?.dispose();
       this.engineFilter?.dispose();
+      this.engineSubGain?.dispose();
       this.engineGain?.dispose();
       this.rainNoise?.stop();
       this.rainNoise?.dispose();
       this.rainFilter?.dispose();
       this.rainGain?.dispose();
       this.horn?.dispose();
+      this.hornLow?.dispose();
       this.smash?.dispose();
       this.glassNoise?.dispose();
       this.skidSynth?.dispose();
       this.skidFilter?.dispose();
+      this.airBrakeSynth?.dispose();
+      this.airBrakeFilter?.dispose();
       this.chime?.dispose();
       this.buzz?.dispose();
     } catch {

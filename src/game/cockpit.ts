@@ -8,12 +8,45 @@ import {
   getBusCurtainTexture,
   getBusInteriorWallTexture,
   getBusSeatFabricTexture,
+  getCrackedGlassTexture,
   getDashTrimTexture,
   getInfotainmentTexture,
   getInteriorFloorTexture,
   getInteriorLeatherTexture,
+  getShatteredWindshieldTexture,
 } from './textures';
+import type { CockpitDamageSnapshot } from './damage';
 import type { DoorSpec, VehicleKind, VehicleSeat } from './types';
+
+export interface CockpitDamagePartRef {
+  obj: THREE.Object3D;
+  basePos: THREE.Vector3;
+  baseRot: THREE.Euler;
+  weight: number;
+  isHoodPop?: boolean;
+}
+
+export interface CockpitDamageRefs {
+  windshieldFrame?: THREE.Group;
+  windshieldBaseRotZ?: number;
+  windshieldCrack?: THREE.Mesh;
+  windshieldShatter?: THREE.Mesh;
+  leftPolePivot?: THREE.Group;
+  rightPolePivot?: THREE.Group;
+  leftMirrorGrp?: THREE.Group;
+  leftMirrorBasePos?: THREE.Vector3;
+  leftMirrorBaseRot?: THREE.Euler;
+  leftMirrorCrack?: THREE.Mesh;
+  rightMirrorGrp?: THREE.Group;
+  rightMirrorBasePos?: THREE.Vector3;
+  rightMirrorBaseRot?: THREE.Euler;
+  rightMirrorCrack?: THREE.Mesh;
+  frontCrumpleParts: CockpitDamagePartRef[];
+  warningLightMat?: THREE.MeshBasicMaterial;
+  clusterCrack?: THREE.Mesh;
+  domeLightMat?: THREE.MeshBasicMaterial;
+  domeBaseColor?: number;
+}
 
 export interface CockpitRig {
   root: THREE.Group;
@@ -28,6 +61,7 @@ export interface CockpitRig {
   wipers: THREE.Group[];
   doors?: DoorSpec[];
   seatedPassengers?: Array<{ mesh: THREE.Object3D; x: number; z: number }>;
+  damageRefs: CockpitDamageRefs;
 }
 
 const _instDummy = new THREE.Object3D();
@@ -119,7 +153,12 @@ function makeGaugePanel(
   variant: 'car' | 'moto' | 'bus' | 'cng' | 'tesla',
   width: number,
   height: number
-): { group: THREE.Group; needle: THREE.Object3D | null } {
+): {
+  group: THREE.Group;
+  needle: THREE.Object3D | null;
+  warningLightMat: THREE.MeshBasicMaterial;
+  clusterCrack: THREE.Mesh;
+} {
   const grp = new THREE.Group();
   const housing = new THREE.Mesh(
     new THREE.BoxGeometry(width + 0.05, height + 0.05, 0.06),
@@ -133,6 +172,27 @@ function makeGaugePanel(
   );
   screen.position.z = 0.032;
   grp.add(screen);
+
+  const warningLightMat = new THREE.MeshBasicMaterial({ color: 0x220a0a });
+  const warnDot = new THREE.Mesh(
+    new THREE.CircleGeometry(Math.min(0.015, height * 0.09), 8),
+    warningLightMat
+  );
+  warnDot.position.set(width * 0.38, height * 0.3, 0.036);
+  grp.add(warnDot);
+
+  const clusterCrack = new THREE.Mesh(
+    new THREE.PlaneGeometry(width * 0.94, height * 0.94),
+    new THREE.MeshBasicMaterial({
+      map: getCrackedGlassTexture(),
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    })
+  );
+  clusterCrack.position.z = 0.04;
+  clusterCrack.visible = false;
+  grp.add(clusterCrack);
 
   let needle: THREE.Object3D | null = null;
   if (variant !== 'tesla') {
@@ -155,7 +215,7 @@ function makeGaugePanel(
     needle = needlePivot;
   }
 
-  return { group: grp, needle };
+  return { group: grp, needle, warningLightMat, clusterCrack };
 }
 
 function makeWiper(armLen: number): THREE.Group {
@@ -179,7 +239,8 @@ function addWindshieldFrame(
   tiltX: number,
   banner?: { text: string; bg: string; fg: string },
   wipersOut?: THREE.Group[],
-  centerMullion = false
+  centerMullion = false,
+  damageOut?: CockpitDamageRefs
 ): void {
   const frameGrp = new THREE.Group();
   frameGrp.position.set(0, bottomY, zPos);
@@ -201,17 +262,17 @@ function addWindshieldFrame(
   frameGrp.add(topBar, botBar);
 
   if (centerMullion) {
-    const mid = new THREE.Mesh(new THREE.BoxGeometry(0.045, h, 0.06), pillarMat);
+    const mid = new THREE.Mesh(new THREE.BoxGeometry(0.032, h, 0.05), pillarMat);
     mid.position.set(0, h * 0.5, 0);
     frameGrp.add(mid);
   }
 
   if (banner) {
     const bannerMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(width * 0.78, 0.2),
+      new THREE.PlaneGeometry(width * 0.72, 0.13),
       new THREE.MeshBasicMaterial({ map: createCabBannerTexture(banner.text, banner.bg, banner.fg) })
     );
-    bannerMesh.position.set(0, h - 0.13, 0.04);
+    bannerMesh.position.set(0, h - 0.095, 0.04);
     frameGrp.add(bannerMesh);
   }
 
@@ -227,6 +288,42 @@ function addWindshieldFrame(
     strip.position.set(side * (width * 0.5 - 0.075), h * 0.5, -0.01);
     frameGrp.add(strip);
   });
+
+  // Interior windshield crack & shatter overlays (hidden until vehicle sustains front damage)
+  const crackOverlay = new THREE.Mesh(
+    new THREE.PlaneGeometry(width * 0.94, h * 0.9),
+    new THREE.MeshBasicMaterial({
+      map: getCrackedGlassTexture(),
+      transparent: true,
+      opacity: 0.84,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  crackOverlay.position.set(0, h * 0.5, 0.015);
+  crackOverlay.visible = false;
+  frameGrp.add(crackOverlay);
+
+  const shatterOverlay = new THREE.Mesh(
+    new THREE.PlaneGeometry(width * 0.96, h * 0.94),
+    new THREE.MeshBasicMaterial({
+      map: getShatteredWindshieldTexture(),
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  shatterOverlay.position.set(0, h * 0.5, 0.018);
+  shatterOverlay.visible = false;
+  frameGrp.add(shatterOverlay);
+
+  if (damageOut) {
+    damageOut.windshieldFrame = frameGrp;
+    damageOut.windshieldBaseRotZ = frameGrp.rotation.z;
+    damageOut.windshieldCrack = crackOverlay;
+    damageOut.windshieldShatter = shatterOverlay;
+  }
 
   if (wipersOut) {
     const wiperLen = Math.min(0.68, h * 0.65);
@@ -277,21 +374,129 @@ function addRearWindowFrame(
   root.add(topBar, highBrake);
 }
 
-function addSideMirrors(root: THREE.Group, halfW: number, y: number, z: number, color: number): void {
+function addCornerGuidePoles(
+  root: THREE.Group,
+  halfW: number,
+  baseY: number,
+  frontZ: number,
+  poleH = 0.24,
+  damageOut?: CockpitDamageRefs
+): void {
+  const rodMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+  const baseMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+  const tipMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+
+  ([-1, 1] as const).forEach((side) => {
+    const px = side * Math.max(0.28, halfW - 0.02);
+    const pivot = new THREE.Group();
+    pivot.position.set(px, baseY, frontZ);
+
+    const mount = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.022, 0.04, 8), baseMat);
+    mount.position.set(0, 0.02, 0);
+
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.009, poleH, 6), rodMat);
+    rod.position.set(0, 0.03 + poleH * 0.5, 0);
+
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), tipMat);
+    tip.position.set(0, 0.035 + poleH, 0);
+
+    pivot.add(mount, rod, tip);
+    root.add(pivot);
+
+    if (damageOut) {
+      if (side < 0) damageOut.leftPolePivot = pivot;
+      else damageOut.rightPolePivot = pivot;
+    }
+  });
+}
+
+function addSideMirrors(
+  root: THREE.Group,
+  halfW: number,
+  y: number,
+  z: number,
+  color: number,
+  options?: {
+    isCoach?: boolean;
+    mirrorW?: number;
+    mirrorH?: number;
+    armReach?: number;
+    forwardSweep?: number;
+  },
+  damageOut?: CockpitDamageRefs
+): void {
   const armMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
   const shellMat = new THREE.MeshLambertMaterial({ color });
-  const glassMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+  const glassMat = new THREE.MeshPhongMaterial({
+    color: 0x64748b,
+    specular: 0xe0f2fe,
+    shininess: 95,
+  });
+  const crackMat = new THREE.MeshBasicMaterial({
+    map: getCrackedGlassTexture(),
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+  });
 
-  [-1, 1].forEach((side) => {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.035, 0.04), armMat);
-    arm.position.set(side * (halfW + 0.08), y, z);
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.06), shellMat);
-    housing.position.set(side * (halfW + 0.18), y, z);
-    housing.rotation.y = side * -0.25;
-    const mirrorFace = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.18), glassMat);
-    mirrorFace.position.set(side * (halfW + 0.18), y, z + 0.032);
-    mirrorFace.rotation.y = side * -0.25;
-    root.add(arm, housing, mirrorFace);
+  const isCoach = options?.isCoach ?? false;
+  const mw = options?.mirrorW ?? (isCoach ? 0.17 : 0.13);
+  const mh = options?.mirrorH ?? (isCoach ? 0.34 : 0.18);
+  const reach = options?.armReach ?? (isCoach ? 0.22 : 0.15);
+  const sweep = options?.forwardSweep ?? (isCoach ? -0.32 : 0);
+
+  ([-1, 1] as const).forEach((side) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * halfW, y, z);
+
+    const localMx = side * reach;
+    const localMz = sweep;
+    const yawAngle = side * (isCoach ? -0.28 : -0.24);
+
+    if (isCoach) {
+      const upperArm = new THREE.Mesh(new THREE.BoxGeometry(reach + 0.08, 0.026, 0.028), armMat);
+      upperArm.position.set(side * reach * 0.45, mh * 0.38, sweep * 0.5);
+      upperArm.rotation.y = side * (sweep !== 0 ? 0.55 : 0);
+
+      const lowerArm = new THREE.Mesh(new THREE.BoxGeometry(reach + 0.08, 0.026, 0.028), armMat);
+      lowerArm.position.set(side * reach * 0.45, -mh * 0.34, sweep * 0.5);
+      lowerArm.rotation.y = side * (sweep !== 0 ? 0.55 : 0);
+      pivot.add(upperArm, lowerArm);
+    } else {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(reach + 0.06, 0.028, 0.032), armMat);
+      arm.position.set(side * reach * 0.42, 0, sweep * 0.5);
+      pivot.add(arm);
+    }
+
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(mw + 0.03, mh + 0.035, 0.048), shellMat);
+    housing.position.set(localMx, 0, localMz);
+    housing.rotation.y = yawAngle;
+
+    const mirrorFace = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), glassMat);
+    mirrorFace.position.set(localMx, 0, localMz + 0.026);
+    mirrorFace.rotation.y = yawAngle;
+
+    const mirrorCrack = new THREE.Mesh(new THREE.PlaneGeometry(mw * 0.96, mh * 0.96), crackMat);
+    mirrorCrack.position.set(localMx, 0, localMz + 0.028);
+    mirrorCrack.rotation.y = yawAngle;
+    mirrorCrack.visible = false;
+
+    pivot.add(housing, mirrorFace, mirrorCrack);
+    root.add(pivot);
+
+    if (damageOut) {
+      if (side < 0) {
+        damageOut.leftMirrorGrp = pivot;
+        damageOut.leftMirrorBasePos = pivot.position.clone();
+        damageOut.leftMirrorBaseRot = pivot.rotation.clone();
+        damageOut.leftMirrorCrack = mirrorCrack;
+      } else {
+        damageOut.rightMirrorGrp = pivot;
+        damageOut.rightMirrorBasePos = pivot.position.clone();
+        damageOut.rightMirrorBaseRot = pivot.rotation.clone();
+        damageOut.rightMirrorCrack = mirrorCrack;
+      }
+    }
   });
 }
 
@@ -320,6 +525,13 @@ function buildRickshawCockpit(): CockpitRig {
   headLampPod.position.set(0, 1.12, -1.22);
   root.add(mudguard, headLampPod);
 
+  const damageRefs: CockpitDamageRefs = {
+    frontCrumpleParts: [
+      { obj: mudguard, basePos: mudguard.position.clone(), baseRot: mudguard.rotation.clone(), weight: 1.1 },
+      { obj: headLampPod, basePos: headLampPod.position.clone(), baseRot: headLampPod.rotation.clone(), weight: 1.0 },
+    ],
+  };
+
   // Turning handlebar assembly pushed ergonomically forward
   const steeringPivot = new THREE.Group();
   steeringPivot.position.set(0, 1.38, -0.88);
@@ -331,13 +543,49 @@ function buildRickshawCockpit(): CockpitRig {
   const crossBar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.86, 6), steelMat);
   crossBar.rotation.z = Math.PI / 2;
 
+  const mirrorGlassMat = new THREE.MeshPhongMaterial({
+    color: 0x64748b,
+    specular: 0xe0f2fe,
+    shininess: 95,
+  });
   [-0.38, 0.38].forEach((gx) => {
     const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.18, 6), gripMat);
     grip.rotation.z = Math.PI / 2;
     grip.position.set(gx, 0, 0.02);
     const brakeLever = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.015, 0.02), steelMat);
     brakeLever.position.set(gx * 0.84, -0.015, -0.035);
-    steeringPivot.add(grip, brakeLever);
+
+    const mirrorGrp = new THREE.Group();
+    mirrorGrp.position.set(gx * 0.92, 0, -0.02);
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.17, 6), steelMat);
+    stalk.position.set(0, 0.09, 0);
+    stalk.rotation.z = gx > 0 ? -0.28 : 0.28;
+    const mHousing = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.085, 0.03), gripMat);
+    mHousing.position.set(gx * 0.16, 0.17, -0.01);
+    mHousing.rotation.y = gx > 0 ? -0.22 : 0.22;
+    const mFace = new THREE.Mesh(new THREE.PlaneGeometry(0.105, 0.07), mirrorGlassMat);
+    mFace.position.set(gx * 0.16, 0.17, 0.007);
+    mFace.rotation.y = gx > 0 ? -0.22 : 0.22;
+    const mCrack = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.105, 0.07),
+      new THREE.MeshBasicMaterial({ map: getCrackedGlassTexture(), transparent: true, opacity: 0.9, depthWrite: false })
+    );
+    mCrack.position.set(gx * 0.16, 0.17, 0.009);
+    mCrack.rotation.y = gx > 0 ? -0.22 : 0.22;
+    mCrack.visible = false;
+    mirrorGrp.add(stalk, mHousing, mFace, mCrack);
+    if (gx < 0) {
+      damageRefs.leftMirrorGrp = mirrorGrp;
+      damageRefs.leftMirrorBasePos = mirrorGrp.position.clone();
+      damageRefs.leftMirrorBaseRot = mirrorGrp.rotation.clone();
+      damageRefs.leftMirrorCrack = mCrack;
+    } else {
+      damageRefs.rightMirrorGrp = mirrorGrp;
+      damageRefs.rightMirrorBasePos = mirrorGrp.position.clone();
+      damageRefs.rightMirrorBaseRot = mirrorGrp.rotation.clone();
+      damageRefs.rightMirrorCrack = mCrack;
+    }
+    steeringPivot.add(grip, brakeLever, mirrorGrp);
   });
 
   const bell = new THREE.Mesh(
@@ -354,9 +602,14 @@ function buildRickshawCockpit(): CockpitRig {
   const meter = makeGaugePanel('tesla', 0.24, 0.1);
   meter.group.position.set(0, 0.06, -0.02);
   meter.group.rotation.x = -0.55;
+  damageRefs.warningLightMat = meter.warningLightMat;
+  damageRefs.clusterCrack = meter.clusterCrack;
 
   steeringPivot.add(stem, crossBar, bell, gamchaKnot, meter.group);
   root.add(steeringPivot);
+
+  // Subtle front axle-width corner poles matching real 1.52m rickshaw width
+  addCornerGuidePoles(root, 0.76, 0.58, -1.08, 0.24, damageRefs);
 
   // Driver footboard (diamond-plate!), chassis rail & saddle beneath driver
   const deck = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.14, 2.2), deckMat);
@@ -411,7 +664,7 @@ function buildRickshawCockpit(): CockpitRig {
       shortLabel: 'চালক',
       isDriver: true,
       eyeLocal: [0, 1.84, -0.06],
-      lookLocal: [0, 1.54, -18],
+      lookLocal: [0, 1.48, -18],
     },
     {
       id: 'passenger',
@@ -434,6 +687,7 @@ function buildRickshawCockpit(): CockpitRig {
     steerMult: 0.45,
     speedNeedle: null,
     wipers: [],
+    damageRefs,
   };
 }
 
@@ -471,6 +725,9 @@ function buildMotoCockpit(): CockpitRig {
   tailLight.position.set(0, 0.88, 0.96);
   root.add(frame, tank, tankPad, fuelCap, riderSeat, pillionSeat, grabRail, tailCowl, tailLight);
 
+  const damageRefs: CockpitDamageRefs = {
+    frontCrumpleParts: [],
+  };
   const steeringPivot = new THREE.Group();
   steeringPivot.position.set(0, 1.15, -0.58);
 
@@ -478,6 +735,11 @@ function buildMotoCockpit(): CockpitRig {
   bar.rotation.z = Math.PI / 2;
   steeringPivot.add(bar);
 
+  const mirrorGlassMat = new THREE.MeshPhongMaterial({
+    color: 0x64748b,
+    specular: 0xe0f2fe,
+    shininess: 95,
+  });
   [-0.34, 0.34].forEach((gx) => {
     const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.16, 6), darkMat);
     grip.rotation.z = Math.PI / 2;
@@ -486,24 +748,57 @@ function buildMotoCockpit(): CockpitRig {
     const lever = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.016, 0.02), chromeMat);
     lever.position.set(gx * 0.82, -0.01, -0.045);
 
+    const mirrorGrp = new THREE.Group();
+    mirrorGrp.position.set(gx * 0.85, 0, -0.02);
     const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.18, 5), darkMat);
-    stalk.position.set(gx * 0.85, 0.1, -0.02);
+    stalk.position.set(0, 0.1, 0);
     stalk.rotation.z = gx > 0 ? -0.35 : 0.35;
 
-    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.03), darkMat);
-    mirror.position.set(gx * 1.05, 0.19, -0.02);
-    steeringPivot.add(grip, lever, stalk, mirror);
+    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.085, 0.03), darkMat);
+    mirror.position.set(gx * 0.2, 0.19, 0);
+    mirror.rotation.y = gx > 0 ? -0.2 : 0.2;
+    const mirrorFace = new THREE.Mesh(new THREE.PlaneGeometry(0.125, 0.07), mirrorGlassMat);
+    mirrorFace.position.set(gx * 0.2, 0.19, 0.017);
+    mirrorFace.rotation.y = gx > 0 ? -0.2 : 0.2;
+    const mCrack = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.125, 0.07),
+      new THREE.MeshBasicMaterial({ map: getCrackedGlassTexture(), transparent: true, opacity: 0.9, depthWrite: false })
+    );
+    mCrack.position.set(gx * 0.2, 0.19, 0.019);
+    mCrack.rotation.y = gx > 0 ? -0.2 : 0.2;
+    mCrack.visible = false;
+    mirrorGrp.add(stalk, mirror, mirrorFace, mCrack);
+    if (gx < 0) {
+      damageRefs.leftMirrorGrp = mirrorGrp;
+      damageRefs.leftMirrorBasePos = mirrorGrp.position.clone();
+      damageRefs.leftMirrorBaseRot = mirrorGrp.rotation.clone();
+      damageRefs.leftMirrorCrack = mCrack;
+    } else {
+      damageRefs.rightMirrorGrp = mirrorGrp;
+      damageRefs.rightMirrorBasePos = mirrorGrp.position.clone();
+      damageRefs.rightMirrorBaseRot = mirrorGrp.rotation.clone();
+      damageRefs.rightMirrorCrack = mCrack;
+    }
+    steeringPivot.add(grip, lever, mirrorGrp);
   });
 
   const cluster = makeGaugePanel('moto', 0.28, 0.11);
   cluster.group.position.set(0, 0.08, -0.09);
   cluster.group.rotation.x = -0.62;
+  damageRefs.warningLightMat = cluster.warningLightMat;
+  damageRefs.clusterCrack = cluster.clusterCrack;
   steeringPivot.add(cluster.group);
 
   const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.02), darkMat);
   visor.position.set(0, 0.14, -0.17);
   visor.rotation.x = -0.6;
   steeringPivot.add(visor);
+  damageRefs.frontCrumpleParts.push({
+    obj: visor,
+    basePos: visor.position.clone(),
+    baseRot: visor.rotation.clone(),
+    weight: 1.0,
+  });
 
   root.add(steeringPivot);
 
@@ -514,7 +809,7 @@ function buildMotoCockpit(): CockpitRig {
       shortLabel: 'রাইডার',
       isDriver: true,
       eyeLocal: [0, 1.54, 0.16],
-      lookLocal: [0, 1.32, -18],
+      lookLocal: [0, 1.3, -18],
     },
     {
       id: 'pillion',
@@ -537,6 +832,7 @@ function buildMotoCockpit(): CockpitRig {
     steerMult: 0.48,
     speedNeedle: cluster.needle,
     wipers: [],
+    damageRefs,
   };
 }
 
@@ -549,37 +845,44 @@ function buildCNGCockpit(): CockpitRig {
   const floorMat = new THREE.MeshLambertMaterial({ map: getInteriorFloorTexture('diamond_plate') });
   const chromeMat = new THREE.MeshLambertMaterial({ map: getDashTrimTexture('brushed_metal') });
 
-  // Front cowl & textured dashboard
-  const cowl = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.46, 0.5), greenMat);
+  // Front cowl & textured dashboard matched to real 1.42m CNG body width
+  const cowl = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.46, 0.52), greenMat);
   cowl.position.set(0, 0.9, -1.04);
-  const dashTop = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.08, 0.36), dashMat);
+  const dashTop = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.08, 0.36), dashMat);
   dashTop.position.set(0, 1.14, -0.96);
   const switchBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.14), chromeMat);
   switchBox.position.set(0.36, 1.18, -0.94);
   root.add(cowl, dashTop, switchBox);
 
+  const damageRefs: CockpitDamageRefs = {
+    frontCrumpleParts: [
+      { obj: cowl, basePos: cowl.position.clone(), baseRot: cowl.rotation.clone(), weight: 0.9 },
+      { obj: dashTop, basePos: dashTop.position.clone(), baseRot: dashTop.rotation.clone(), weight: 0.5 },
+    ],
+  };
+
   // Full CNG diamond-plate floor & canvas roof
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.1, 2.26), floorMat);
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.1, 2.28), floorMat);
   floor.position.set(0, 0.52, 0.04);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.08, 2.28), rexineMat);
-  roof.position.set(0, 1.9, 0.02);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.08, 2.3), rexineMat);
+  roof.position.set(0, 1.96, 0.02);
   root.add(floor, roof);
 
   // Roof ribs
   [-0.55, 0.0, 0.55, 1.05].forEach((rz) => {
-    const rib = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.04, 0.04), chromeMat);
-    rib.position.set(0, 1.85, rz);
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.04, 0.04), chromeMat);
+    rib.position.set(0, 1.91, rz);
     root.add(rib);
   });
 
   // Side lower green panels, B/C pillars & protective steel grill rods
-  [-0.68, 0.68].forEach((sx) => {
-    const sideLower = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.55, 2.22), greenMat);
+  [-0.71, 0.71].forEach((sx) => {
+    const sideLower = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.55, 2.24), greenMat);
     sideLower.position.set(sx, 0.82, 0.04);
-    const bPillar = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.84, 0.09), rexineMat);
-    bPillar.position.set(sx, 1.48, 0.28);
-    const cPillar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.84, 0.14), rexineMat);
-    cPillar.position.set(sx, 1.48, 1.1);
+    const bPillar = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.9, 0.09), rexineMat);
+    bPillar.position.set(sx, 1.5, 0.28);
+    const cPillar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.14), rexineMat);
+    cPillar.position.set(sx, 1.5, 1.1);
     const grillBar1 = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.35, 6), chromeMat);
     grillBar1.rotation.x = Math.PI / 2;
     grillBar1.position.set(sx * 0.98, 1.24, 0.42);
@@ -594,23 +897,23 @@ function buildCNGCockpit(): CockpitRig {
   driverSeat.position.set(0, 0.88, 0.02);
   const driverBack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.09), rexineMat);
   driverBack.position.set(0, 1.08, 0.24);
-  const partPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.32, 6), yellowMat);
+  const partPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.36, 6), yellowMat);
   partPipe.rotation.z = Math.PI / 2;
   partPipe.position.set(0, 1.26, 0.28);
   const fareMeter = new THREE.Mesh(
     new THREE.BoxGeometry(0.18, 0.12, 0.08),
     new THREE.MeshBasicMaterial({ color: 0x065f46 })
   );
-  fareMeter.position.set(-0.42, 1.32, -0.78);
+  fareMeter.position.set(-0.44, 1.32, -0.78);
   root.add(driverSeat, driverBack, partPipe, fareMeter);
 
   // Rear passenger bench seat, backrest & rear canvas window frame
-  const passBench = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.24, 0.56), rexineMat);
+  const passBench = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.24, 0.56), rexineMat);
   passBench.position.set(0, 0.88, 0.78);
-  const passBack = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.52, 0.14), rexineMat);
+  const passBack = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.52, 0.14), rexineMat);
   passBack.position.set(0, 1.18, 1.06);
-  const rearUpper = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.2, 0.08), rexineMat);
-  rearUpper.position.set(0, 1.82, 1.14);
+  const rearUpper = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.2, 0.08), rexineMat);
+  rearUpper.position.set(0, 1.88, 1.14);
   root.add(passBench, passBack, rearUpper);
 
   // Turning handlebar
@@ -638,22 +941,39 @@ function buildCNGCockpit(): CockpitRig {
   const cluster = makeGaugePanel('cng', 0.42, 0.16);
   cluster.group.position.set(0, 1.23, -0.9);
   cluster.group.rotation.x = -0.35;
+  damageRefs.warningLightMat = cluster.warningLightMat;
+  damageRefs.clusterCrack = cluster.clusterCrack;
   root.add(cluster.group);
 
   const wipers: THREE.Group[] = [];
   addWindshieldFrame(
     root,
-    1.24,
+    1.36,
     1.16,
-    1.88,
+    1.94,
     -1.14,
     0x15803d,
     0.22,
     { text: 'মা-বাবার দোয়া · যশোর CNG', bg: '#facc15', fg: '#15803d' },
     wipers,
-    false
+    false,
+    damageRefs
   );
-  addSideMirrors(root, 0.7, 1.48, -1.0, 0x111827);
+  addSideMirrors(
+    root,
+    0.71,
+    1.48,
+    -1.04,
+    0x111827,
+    {
+      mirrorW: 0.12,
+      mirrorH: 0.17,
+      armReach: 0.12,
+      forwardSweep: -0.08,
+    },
+    damageRefs
+  );
+  addCornerGuidePoles(root, 0.71, 1.06, -1.18, 0.18, damageRefs);
 
   const seats: VehicleSeat[] = [
     {
@@ -661,15 +981,15 @@ function buildCNGCockpit(): CockpitRig {
       label: 'ড্রাইভার সিট',
       shortLabel: 'ড্রাইভার',
       isDriver: true,
-      eyeLocal: [0, 1.54, 0.02],
-      lookLocal: [0, 1.38, -18],
+      eyeLocal: [0, 1.58, 0.0],
+      lookLocal: [0, 1.35, -18],
     },
     {
       id: 'rear_left',
       label: 'পিছনের বাম সিট',
       shortLabel: 'পিছনে বাম',
       isDriver: false,
-      eyeLocal: [-0.34, 1.5, 0.76],
+      eyeLocal: [-0.34, 1.52, 0.76],
       lookLocal: [-0.28, 1.36, -18],
     },
     {
@@ -677,7 +997,7 @@ function buildCNGCockpit(): CockpitRig {
       label: 'পিছনের ডান সিট',
       shortLabel: 'পিছনে ডান',
       isDriver: false,
-      eyeLocal: [0.34, 1.5, 0.76],
+      eyeLocal: [0.34, 1.52, 0.76],
       lookLocal: [0.28, 1.36, -18],
     },
   ];
@@ -693,13 +1013,14 @@ function buildCNGCockpit(): CockpitRig {
     steerMult: 0.42,
     speedNeedle: cluster.needle,
     wipers,
+    damageRefs,
   };
 }
 
 function buildCarCockpit(isVip: boolean): CockpitRig {
   const root = new THREE.Group();
-  const halfW = isVip ? 0.86 : 0.78;
-  const cabTopY = isVip ? 1.74 : 1.66;
+  const halfW = isVip ? 0.94 : 0.88;
+  const cabTopY = isVip ? 1.78 : 1.7;
 
   const dashMat = new THREE.MeshLambertMaterial({ color: 0x181c24 });
   const trimMat = new THREE.MeshLambertMaterial({
@@ -718,15 +1039,34 @@ function buildCarCockpit(isVip: boolean): CockpitRig {
   const pillarMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
   const roofMat = new THREE.MeshLambertMaterial({ color: isVip ? 0x2a2420 : 0x334155 });
 
-  // Visible sculpted front hood with subtle crease ridge
-  const hood = new THREE.Mesh(
-    new THREE.BoxGeometry(halfW * 2, 0.12, isVip ? 1.15 : 1.05),
-    hoodMat
-  );
-  hood.position.set(0, 0.92, isVip ? -1.52 : -1.42);
-  const hoodRidge = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.025, 0.95), hoodMat);
-  hoodRidge.position.set(0, 0.99, isVip ? -1.52 : -1.42);
+  // Visible sculpted front hood matching real car outer width & front bumper edge
+  const hoodLen = isVip ? 1.24 : 1.14;
+  const hoodCenterZ = isVip ? -1.54 : -1.46;
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2, 0.12, hoodLen), hoodMat);
+  hood.position.set(0, 0.93, hoodCenterZ);
+  const hoodRidge = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.025, hoodLen - 0.12), hoodMat);
+  hoodRidge.position.set(0, 1.0, hoodCenterZ);
   root.add(hood, hoodRidge);
+  const damageRefs: CockpitDamageRefs = {
+    frontCrumpleParts: [
+      { obj: hood, basePos: hood.position.clone(), baseRot: hood.rotation.clone(), weight: 1.0, isHoodPop: true },
+      { obj: hoodRidge, basePos: hoodRidge.position.clone(), baseRot: hoodRidge.rotation.clone(), weight: 1.0, isHoodPop: true },
+    ],
+  };
+  [-1, 1].forEach((side) => {
+    const fenderCrease = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.032, hoodLen - 0.08),
+      hoodMat
+    );
+    fenderCrease.position.set(side * (halfW - 0.05), 1.0, hoodCenterZ);
+    root.add(fenderCrease);
+    damageRefs.frontCrumpleParts.push({
+      obj: fenderCrease,
+      basePos: fenderCrease.position.clone(),
+      baseRot: fenderCrease.rotation.clone(),
+      weight: 0.85,
+    });
+  });
 
   // Dashboard, woodgrain/carbon trim, slatted AC vents, infotainment screen & center armrest console
   const dashMain = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2, 0.44, 0.52), dashMat);
@@ -788,18 +1128,23 @@ function buildCarCockpit(isVip: boolean): CockpitRig {
   floor.position.set(0, 0.48, 0.25);
   const roof = new THREE.Mesh(new THREE.BoxGeometry(halfW * 1.94, 0.08, 2.26), roofMat);
   roof.position.set(0, cabTopY, 0.24);
+  const domeLightMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
   const domeLight = new THREE.Mesh(
     new THREE.BoxGeometry(0.22, 0.025, 0.12),
-    new THREE.MeshBasicMaterial({ color: 0xfef3c7 })
+    domeLightMat
   );
   domeLight.position.set(0, cabTopY - 0.04, 0.25);
+  damageRefs.domeLightMat = domeLightMat;
+  damageRefs.domeBaseColor = 0xfef3c7;
 
   const rearMirrorHousing = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.075, 0.04), dashMat);
   rearMirrorHousing.position.set(0, cabTopY - 0.16, -0.56);
-  const rearMirrorGlass = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.23, 0.058),
-    new THREE.MeshBasicMaterial({ color: 0x93c5fd })
-  );
+  const rearMirrorMat = new THREE.MeshPhongMaterial({
+    color: 0x64748b,
+    specular: 0xe0f2fe,
+    shininess: 95,
+  });
+  const rearMirrorGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.23, 0.058), rearMirrorMat);
   rearMirrorGlass.position.set(0, cabTopY - 0.16, -0.538);
 
   [-0.34, 0.34].forEach((vx) => {
@@ -873,6 +1218,8 @@ function buildCarCockpit(isVip: boolean): CockpitRig {
   const cluster = makeGaugePanel('car', 0.42, 0.15);
   cluster.group.position.set(driverX, 1.06, -0.64);
   cluster.group.rotation.x = -0.22;
+  damageRefs.warningLightMat = cluster.warningLightMat;
+  damageRefs.clusterCrack = cluster.clusterCrack;
   root.add(cluster.group);
 
   const steeringPivot = makeSteeringWheel(
@@ -906,9 +1253,24 @@ function buildCarCockpit(isVip: boolean): CockpitRig {
     0.42,
     isVip ? { text: 'VIP ESCORT · DHAKA METRO', bg: '#0f172a', fg: '#facc15' } : undefined,
     wipers,
-    false
+    false,
+    damageRefs
   );
-  addSideMirrors(root, halfW + 0.04, 1.18, -0.68, isVip ? 0x0f172a : 0x475569);
+  addSideMirrors(
+    root,
+    halfW + 0.02,
+    1.18,
+    -0.72,
+    isVip ? 0x0f172a : 0x475569,
+    {
+      mirrorW: 0.14,
+      mirrorH: 0.11,
+      armReach: 0.13,
+      forwardSweep: -0.06,
+    },
+    damageRefs
+  );
+  addCornerGuidePoles(root, halfW, 0.96, isVip ? -2.1 : -1.98, 0.16, damageRefs);
 
   const seats: VehicleSeat[] = [
     {
@@ -916,23 +1278,23 @@ function buildCarCockpit(isVip: boolean): CockpitRig {
       label: 'ড্রাইভার সিট',
       shortLabel: 'ড্রাইভার',
       isDriver: true,
-      eyeLocal: [driverX, 1.36, 0.24],
-      lookLocal: [driverX, 1.22, -20],
+      eyeLocal: [driverX, 1.4, 0.16],
+      lookLocal: [driverX * 0.65, 1.21, -20],
     },
     {
       id: 'front_left',
       label: 'সামনের যাত্রী সিট',
       shortLabel: 'সামনে বাম',
       isDriver: false,
-      eyeLocal: [-driverX, 1.36, 0.24],
-      lookLocal: [-driverX, 1.22, -20],
+      eyeLocal: [-driverX, 1.38, 0.22],
+      lookLocal: [-driverX * 0.65, 1.21, -20],
     },
     {
       id: 'rear_left',
       label: 'পিছনের বাম সিট',
       shortLabel: 'পিছনে বাম',
       isDriver: false,
-      eyeLocal: [-0.42, 1.32, 0.92],
+      eyeLocal: [-0.42, 1.34, 0.92],
       lookLocal: [-0.36, 1.22, -20],
     },
     {
@@ -940,7 +1302,7 @@ function buildCarCockpit(isVip: boolean): CockpitRig {
       label: 'পিছনের ডান সিট',
       shortLabel: 'পিছনে ডান',
       isDriver: false,
-      eyeLocal: [0.42, 1.32, 0.92],
+      eyeLocal: [0.42, 1.34, 0.92],
       lookLocal: [0.36, 1.22, -20],
     },
   ];
@@ -956,6 +1318,7 @@ function buildCarCockpit(isVip: boolean): CockpitRig {
     steerMult: 2.3,
     speedNeedle: cluster.needle,
     wipers,
+    damageRefs,
   };
 }
 
@@ -1012,14 +1375,14 @@ function buildBusOrTruckCockpit(
     depthWrite: false,
   });
 
-  const cabW = isTruck ? 2.18 : isDD ? 2.58 : isLocal ? 2.42 : 2.48;
+  const cabW = isTruck ? 2.44 : isDD ? 2.76 : isLocal ? 2.58 : 2.66;
   const halfW = cabW * 0.5;
-  const dashY = isTruck ? 1.82 : isDD ? 1.84 : 1.94;
-  const glassZ = isTruck ? -3.6 : isDD ? -4.42 : isLocal ? -4.1 : -4.3;
+  const dashY = isTruck ? 1.82 : isDD ? 1.82 : 1.9;
+  const glassZ = isTruck ? -3.68 : isDD ? -4.44 : isLocal ? -4.1 : -4.3;
   const dashZ = glassZ + 0.4;
-  const topY = isTruck ? 2.7 : isDD ? 2.74 : 2.98;
+  const topY = isTruck ? 2.88 : isDD ? 2.94 : 3.12;
   const floorY = dashY - 0.64;
-  const driverX = isTruck ? 0.54 : 0.62;
+  const driverX = isTruck ? 0.58 : 0.66;
 
   // Front dashboard, exterior nose edge, engine hood cover & tall gearstick
   const dash = new THREE.Mesh(new THREE.BoxGeometry(cabW, 0.52, 0.62), dashMat);
@@ -1041,6 +1404,14 @@ function buildBusOrTruckCockpit(
   );
   miniFanRing.position.set(driverX - 0.18, dashY + 0.32, dashZ - 0.08);
   root.add(dash, frontNose, engineHood, coinTray, switchPanel, miniFanRing);
+
+  const damageRefs: CockpitDamageRefs = {
+    frontCrumpleParts: [
+      { obj: frontNose, basePos: frontNose.position.clone(), baseRot: frontNose.rotation.clone(), weight: 1.05 },
+      { obj: dash, basePos: dash.position.clone(), baseRot: dash.rotation.clone(), weight: 0.45 },
+      { obj: miniFanRing, basePos: miniFanRing.position.clone(), baseRot: miniFanRing.rotation.clone(), weight: 1.2 },
+    ],
+  };
 
   const gearStick = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.58, 6), chromeMat);
   gearStick.position.set(0.16, dashY - 0.06, dashZ + 0.54);
@@ -1071,6 +1442,8 @@ function buildBusOrTruckCockpit(
   const cluster = makeGaugePanel('bus', 0.52, 0.19);
   cluster.group.position.set(driverX, dashY + 0.12, dashZ + 0.18);
   cluster.group.rotation.x = -0.35;
+  damageRefs.warningLightMat = cluster.warningLightMat;
+  damageRefs.clusterCrack = cluster.clusterCrack;
   root.add(cluster.group);
 
   const steeringPivot = makeSteeringWheel(
@@ -1091,8 +1464,8 @@ function buildBusOrTruckCockpit(
       label: 'ড্রাইভার সিট',
       shortLabel: 'ড্রাইভার',
       isDriver: true,
-      eyeLocal: [driverX, dashY + 0.46, dashZ + 1.04],
-      lookLocal: [driverX, dashY + 0.24, glassZ - 18],
+      eyeLocal: [driverX, dashY + 0.5, dashZ + 0.86],
+      lookLocal: [driverX * 0.55, dashY + 0.14, glassZ - 18],
       row: 0,
       col: 3,
     },
@@ -1100,7 +1473,7 @@ function buildBusOrTruckCockpit(
   const seatedPassengers: Array<{ mesh: THREE.Object3D; x: number; z: number }> = [];
 
   if (isTruck) {
-    // Full Truck Cab Interior (z = -3.60 to -1.50) + Loaded Cargo Bed behind rear cab window (z = -1.35 to +3.85)!
+    // Full Truck Cab Interior (z = -3.68 to -1.50) + Loaded Cargo Bed behind rear cab window (z = -1.35 to +3.85)!
     const cabBackZ = -1.5;
     const cabLen = cabBackZ - glassZ;
     const cabCenterZ = (glassZ + cabBackZ) * 0.5;
@@ -1109,19 +1482,22 @@ function buildBusOrTruckCockpit(
     cabFloor.position.set(0, floorY, cabCenterZ);
     const cabRoof = new THREE.Mesh(new THREE.BoxGeometry(cabW + 0.08, 0.1, cabLen + 0.1), bodyPaintMat);
     cabRoof.position.set(0, topY + 0.05, cabCenterZ);
+    const cabDomeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
     const cabDome = new THREE.Mesh(
       new THREE.BoxGeometry(0.28, 0.03, 0.12),
-      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      cabDomeMat
     );
     cabDome.position.set(0, topY - 0.01, cabCenterZ);
+    damageRefs.domeLightMat = cabDomeMat;
+    damageRefs.domeBaseColor = 0xfef08a;
 
-    // Decorative hanging truck fringe along top windshield header
+    // Decorative hanging truck fringe tucked neatly near upper windshield header
     const tasselMat = new THREE.MeshLambertMaterial({ color: 0xef4444 });
     const tasselTransforms: Array<{ x: number; y: number; z: number }> = [];
-    for (let tx = -halfW + 0.14; tx <= halfW - 0.14; tx += 0.16) {
-      tasselTransforms.push({ x: tx, y: topY - 0.22, z: glassZ + 0.08 });
+    for (let tx = -halfW + 0.16; tx <= halfW - 0.16; tx += 0.18) {
+      tasselTransforms.push({ x: tx, y: topY - 0.16, z: glassZ + 0.08 });
     }
-    makeInstancedBoxes(root, 0.05, 0.1, 0.02, tasselMat, tasselTransforms);
+    makeInstancedBoxes(root, 0.045, 0.08, 0.02, tasselMat, tasselTransforms);
     root.add(cabFloor, cabRoof, cabDome);
 
     // Animated left & right interior truck cab doors!
@@ -1229,6 +1605,8 @@ function buildBusOrTruckCockpit(
 
     // Interior ceiling fluorescent strip lights
     const lightMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+    damageRefs.domeLightMat = lightMat;
+    damageRefs.domeBaseColor = 0xfef9c3;
     [-2.1, 0.2, 2.5].forEach((lz) => {
       const tube = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 1.05), lightMat);
       tube.position.set(0, topY - 0.015, lz);
@@ -1616,9 +1994,25 @@ function buildBusOrTruckCockpit(
     0.08,
     banner,
     wipers,
-    true
+    true,
+    damageRefs
   );
-  addSideMirrors(root, halfW + 0.08, dashY + 0.52, glassZ + 0.05, cabColor);
+  addSideMirrors(
+    root,
+    halfW + 0.02,
+    dashY + 0.5,
+    glassZ + 0.02,
+    cabColor,
+    {
+      isCoach: true,
+      mirrorW: 0.18,
+      mirrorH: 0.36,
+      armReach: 0.2,
+      forwardSweep: -0.34,
+    },
+    damageRefs
+  );
+  addCornerGuidePoles(root, halfW, dashY - 0.02, glassZ - 0.2, 0.28, damageRefs);
 
   return {
     root,
@@ -1633,6 +2027,7 @@ function buildBusOrTruckCockpit(
     wipers,
     doors,
     seatedPassengers,
+    damageRefs,
   };
 }
 
@@ -1683,6 +2078,13 @@ export class CockpitManager {
     return this.getOrBuildRig(kind).seats;
   }
 
+  public setPrewarmVisible(prewarm: boolean): void {
+    this.container.visible = prewarm;
+    this.rigs.forEach((r, k) => {
+      r.root.visible = prewarm || k === this.activeKind;
+    });
+  }
+
   public sync(
     visible: boolean,
     kind: VehicleKind | null,
@@ -1698,7 +2100,9 @@ export class CockpitManager {
     dt: number,
     passengerCount = 0,
     activeSeatIndex = 0,
-    doorOpen = 0
+    doorOpen = 0,
+    damage?: CockpitDamageSnapshot | null,
+    timeSec = 0
   ): CockpitRig | null {
     if (!visible || !kind) {
       this.container.visible = false;
@@ -1744,10 +2148,19 @@ export class CockpitManager {
       }
     }
 
+    const dmg = damage ?? null;
+    const frontDmg = dmg ? Math.min(1.4, dmg.front) : 0;
+    const leftDmg = dmg ? Math.min(1.4, dmg.left) : 0;
+    const rightDmg = dmg ? Math.min(1.4, dmg.right) : 0;
+    const dmgLvl = dmg ? Math.min(1.0, dmg.damageLevel) : 0;
+    const steerBias = dmg ? dmg.steerBias : 0;
+    const asym = leftDmg - rightDmg;
+    const dr = rig.damageRefs;
+
     if (rig.steerMode === 'wheel') {
-      rig.steeringPivot.rotation.set(rig.steerTiltX, 0, steerAngle * rig.steerMult);
+      rig.steeringPivot.rotation.set(rig.steerTiltX, 0, steerAngle * rig.steerMult + steerBias * 1.4);
     } else {
-      rig.steeringPivot.rotation.set(rig.steerTiltX, steerAngle * rig.steerMult, 0);
+      rig.steeringPivot.rotation.set(rig.steerTiltX, steerAngle * rig.steerMult + steerBias, 0);
     }
 
     if (rig.speedNeedle) {
@@ -1756,16 +2169,145 @@ export class CockpitManager {
         (targetAngle - rig.speedNeedle.rotation.z) * Math.min(1, 10 * dt);
     }
 
+    // Apply real-time interior cockpit crash damage (or cleanly reset when vehicle is undamaged)
+    if (dr.windshieldCrack && dr.windshieldShatter) {
+      const gs = dmg ? dmg.glassState : 0;
+      if (gs >= 2) {
+        dr.windshieldCrack.visible = false;
+        dr.windshieldShatter.visible = true;
+      } else if (gs === 1 || frontDmg >= 0.22) {
+        dr.windshieldCrack.visible = true;
+        dr.windshieldShatter.visible = false;
+        const cMat = dr.windshieldCrack.material as THREE.MeshBasicMaterial;
+        cMat.opacity = Math.min(0.92, 0.58 + frontDmg * 0.45);
+      } else {
+        dr.windshieldCrack.visible = false;
+        dr.windshieldShatter.visible = false;
+      }
+    }
+    if (dr.windshieldFrame) {
+      dr.windshieldFrame.rotation.z =
+        (dr.windshieldBaseRotZ ?? 0) + (frontDmg > 0.25 ? asym * 0.032 : 0);
+    }
+
+    if (dr.leftPolePivot) {
+      if (frontDmg > 0.15 || leftDmg > 0.15) {
+        dr.leftPolePivot.rotation.x = Math.min(0.62, frontDmg * 0.26 + leftDmg * 0.36);
+        dr.leftPolePivot.rotation.z = -Math.min(0.52, leftDmg * 0.32 + frontDmg * 0.16);
+      } else {
+        dr.leftPolePivot.rotation.set(0, 0, 0);
+      }
+    }
+    if (dr.rightPolePivot) {
+      if (frontDmg > 0.15 || rightDmg > 0.15) {
+        dr.rightPolePivot.rotation.x = Math.min(0.62, frontDmg * 0.26 + rightDmg * 0.36);
+        dr.rightPolePivot.rotation.z = Math.min(0.52, rightDmg * 0.32 + frontDmg * 0.16);
+      } else {
+        dr.rightPolePivot.rotation.set(0, 0, 0);
+      }
+    }
+
+    if (dr.leftMirrorGrp && dr.leftMirrorBasePos && dr.leftMirrorBaseRot) {
+      const lm = dmg ? dmg.leftMirrorState : 0;
+      if (lm >= 2) {
+        dr.leftMirrorGrp.visible = false;
+      } else {
+        dr.leftMirrorGrp.visible = true;
+        if (lm === 1 || leftDmg >= 0.26) {
+          const flutter = Math.sin(timeSec * 14) * 0.03 * Math.min(1, Math.abs(speedRatio) + 0.15);
+          dr.leftMirrorGrp.rotation.set(
+            dr.leftMirrorBaseRot.x + 0.16,
+            dr.leftMirrorBaseRot.y + 0.42,
+            dr.leftMirrorBaseRot.z - 0.34 + flutter
+          );
+          if (dr.leftMirrorCrack) dr.leftMirrorCrack.visible = true;
+        } else {
+          dr.leftMirrorGrp.rotation.copy(dr.leftMirrorBaseRot);
+          if (dr.leftMirrorCrack) dr.leftMirrorCrack.visible = false;
+        }
+      }
+    }
+
+    if (dr.rightMirrorGrp && dr.rightMirrorBasePos && dr.rightMirrorBaseRot) {
+      const rm = dmg ? dmg.rightMirrorState : 0;
+      if (rm >= 2) {
+        dr.rightMirrorGrp.visible = false;
+      } else {
+        dr.rightMirrorGrp.visible = true;
+        if (rm === 1 || rightDmg >= 0.26) {
+          const flutter = Math.sin(timeSec * 14 + 1.2) * 0.03 * Math.min(1, Math.abs(speedRatio) + 0.15);
+          dr.rightMirrorGrp.rotation.set(
+            dr.rightMirrorBaseRot.x + 0.16,
+            dr.rightMirrorBaseRot.y - 0.42,
+            dr.rightMirrorBaseRot.z + 0.34 + flutter
+          );
+          if (dr.rightMirrorCrack) dr.rightMirrorCrack.visible = true;
+        } else {
+          dr.rightMirrorGrp.rotation.copy(dr.rightMirrorBaseRot);
+          if (dr.rightMirrorCrack) dr.rightMirrorCrack.visible = false;
+        }
+      }
+    }
+
+    const hoodState = dmg ? dmg.hoodState : 0;
+    for (let i = 0; i < dr.frontCrumpleParts.length; i++) {
+      const fp = dr.frontCrumpleParts[i];
+      if (fp.isHoodPop && hoodState >= 2) {
+        fp.obj.visible = false;
+        continue;
+      }
+      fp.obj.visible = true;
+      if (frontDmg > 0.12 || (fp.isHoodPop && hoodState === 1)) {
+        const popLift = fp.isHoodPop && hoodState === 1 ? 0.075 : 0;
+        const popTilt = fp.isHoodPop && hoodState === 1 ? -0.16 : 0;
+        const crush = Math.min(1.0, frontDmg * 0.85) * fp.weight;
+        fp.obj.position.set(
+          fp.basePos.x + asym * 0.025 * fp.weight,
+          fp.basePos.y - crush * 0.042 + popLift,
+          fp.basePos.z + crush * 0.055
+        );
+        fp.obj.rotation.set(
+          fp.baseRot.x + crush * 0.11 + popTilt,
+          fp.baseRot.y + asym * 0.06 * fp.weight,
+          fp.baseRot.z + asym * 0.08 * fp.weight
+        );
+      } else {
+        fp.obj.position.copy(fp.basePos);
+        fp.obj.rotation.copy(fp.baseRot);
+      }
+    }
+
+    if (dr.warningLightMat) {
+      if (dmgLvl >= 0.2) {
+        const blink = dmgLvl >= 0.5 || Math.sin(timeSec * 8) > 0;
+        dr.warningLightMat.color.setHex(blink ? 0xef4444 : 0x450a0a);
+      } else {
+        dr.warningLightMat.color.setHex(0x220a0a);
+      }
+    }
+    if (dr.clusterCrack) {
+      dr.clusterCrack.visible = dmgLvl >= 0.48;
+    }
+    if (dr.domeLightMat && typeof dr.domeBaseColor === 'number') {
+      if (dmgLvl >= 0.55) {
+        const flick = Math.sin(timeSec * 27) * Math.sin(timeSec * 11);
+        dr.domeLightMat.color.setHex(flick > 0.25 ? dr.domeBaseColor : 0x334155);
+      } else {
+        dr.domeLightMat.color.setHex(dr.domeBaseColor);
+      }
+    }
+
     if (rig.wipers.length > 0) {
       if (rainIntensity > 0.12) {
         this.wiperPhase += (3.8 + rainIntensity * 3.2) * dt;
         const sweep = Math.sin(this.wiperPhase) * 0.85;
-        rig.wipers.forEach((w) => {
-          w.rotation.z = sweep;
+        rig.wipers.forEach((w, idx) => {
+          w.rotation.z = idx === 0 && frontDmg > 0.45 ? 0.35 + sweep * 0.22 : sweep;
         });
       } else {
-        rig.wipers.forEach((w) => {
-          w.rotation.z += (1.15 - w.rotation.z) * Math.min(1, 6 * dt);
+        rig.wipers.forEach((w, idx) => {
+          const restAng = idx === 0 && frontDmg > 0.32 ? 0.46 : 1.15;
+          w.rotation.z += (restAng - w.rotation.z) * Math.min(1, 6 * dt);
         });
       }
     }
