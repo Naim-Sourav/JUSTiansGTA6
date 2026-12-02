@@ -10,12 +10,14 @@ import {
   getBusSeatFabricTexture,
   getCrackedGlassTexture,
   getDashTrimTexture,
+  getGlassHoleAlphaMap,
   getInfotainmentTexture,
   getInteriorFloorTexture,
   getInteriorLeatherTexture,
-  getShatteredWindshieldTexture,
+  getShatteredGlassTexture,
+  getSolidWhiteAlphaMap,
 } from './textures';
-import type { CockpitDamageSnapshot } from './damage';
+import type { CockpitDamageSnapshot, GlassSlotDamage } from './damage';
 import type { DoorSpec, VehicleKind, VehicleSeat } from './types';
 
 export interface CockpitDamagePartRef {
@@ -26,11 +28,26 @@ export interface CockpitDamagePartRef {
   isHoodPop?: boolean;
 }
 
+export interface CockpitGlassSlot {
+  crackMesh: THREE.Mesh;
+  shatterMesh: THREE.Mesh;
+  tintMesh?: THREE.Mesh;
+  glintMeshes?: THREE.Mesh[];
+  lastState: number;
+  lastVariant: number;
+}
+
 export interface CockpitDamageRefs {
   windshieldFrame?: THREE.Group;
   windshieldBaseRotZ?: number;
-  windshieldCrack?: THREE.Mesh;
-  windshieldShatter?: THREE.Mesh;
+  windshieldSlot?: CockpitGlassSlot;
+  windshieldUpperSlot?: CockpitGlassSlot;
+  rearGlassSlot?: CockpitGlassSlot;
+  rearGlassUpperSlot?: CockpitGlassSlot;
+  leftWindowSlots?: CockpitGlassSlot[];
+  rightWindowSlots?: CockpitGlassSlot[];
+  leftWindowUpperSlots?: CockpitGlassSlot[];
+  rightWindowUpperSlots?: CockpitGlassSlot[];
   leftPolePivot?: THREE.Group;
   rightPolePivot?: THREE.Group;
   leftMirrorGrp?: THREE.Group;
@@ -62,6 +79,156 @@ export interface CockpitRig {
   doors?: DoorSpec[];
   seatedPassengers?: Array<{ mesh: THREE.Object3D; x: number; z: number }>;
   damageRefs: CockpitDamageRefs;
+}
+
+function createGlassSlot(
+  parent: THREE.Object3D,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  z: number,
+  rotY: number,
+  options?: {
+    withTintPane?: boolean;
+    tintOpacity?: number;
+    glintMeshes?: THREE.Mesh[];
+  }
+): CockpitGlassSlot {
+  const holder = new THREE.Group();
+  holder.position.set(x, y, z);
+  holder.rotation.y = rotY;
+  parent.add(holder);
+
+  let tintMesh: THREE.Mesh | undefined;
+  if (options?.withTintPane !== false) {
+    const tintMat = new THREE.MeshBasicMaterial({
+      color: 0xbae6fd,
+      transparent: true,
+      opacity: options?.tintOpacity ?? 0.18,
+      alphaMap: getSolidWhiteAlphaMap(),
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    tintMesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), tintMat);
+    holder.add(tintMesh);
+  }
+
+  const crackMat = new THREE.MeshBasicMaterial({
+    map: getCrackedGlassTexture(0),
+    transparent: true,
+    opacity: 0.84,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    side: THREE.DoubleSide,
+  });
+  const crackMesh = new THREE.Mesh(new THREE.PlaneGeometry(width * 0.96, height * 0.94), crackMat);
+  crackMesh.position.z = 0.004;
+  crackMesh.renderOrder = 1;
+  crackMesh.visible = false;
+  holder.add(crackMesh);
+
+  const shatterMat = new THREE.MeshBasicMaterial({
+    map: getShatteredGlassTexture(0, 'partial'),
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    side: THREE.DoubleSide,
+  });
+  const shatterMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(width * 0.98, height * 0.96),
+    shatterMat
+  );
+  shatterMesh.position.z = 0.007;
+  shatterMesh.renderOrder = 2;
+  shatterMesh.visible = false;
+  holder.add(shatterMesh);
+
+  return {
+    crackMesh,
+    shatterMesh,
+    tintMesh,
+    glintMeshes: options?.glintMeshes,
+    lastState: 0,
+    lastVariant: 0,
+  };
+}
+
+function syncGlassSlot(
+  slot: CockpitGlassSlot | undefined,
+  dmgSlot: GlassSlotDamage | null | undefined
+): void {
+  if (!slot) return;
+  const state = dmgSlot ? dmgSlot.state : 0;
+  const variant = dmgSlot ? dmgSlot.variant : 0;
+
+  if (slot.glintMeshes) {
+    const showGlints = state < 4;
+    for (let i = 0; i < slot.glintMeshes.length; i++) {
+      slot.glintMeshes[i].visible = showGlints;
+    }
+  }
+
+  if (state <= 0) {
+    slot.crackMesh.visible = false;
+    slot.shatterMesh.visible = false;
+    if (slot.tintMesh) {
+      slot.tintMesh.visible = true;
+      if (slot.lastState !== 0) {
+        (slot.tintMesh.material as THREE.MeshBasicMaterial).alphaMap = getSolidWhiteAlphaMap();
+      }
+    }
+    slot.lastState = 0;
+    slot.lastVariant = variant;
+    return;
+  }
+
+  if (state >= 4) {
+    slot.crackMesh.visible = false;
+    slot.shatterMesh.visible = false;
+    if (slot.tintMesh) {
+      slot.tintMesh.visible = false;
+    }
+    slot.lastState = state;
+    slot.lastVariant = variant;
+    return;
+  }
+
+  if (state === 1) {
+    if (slot.lastState !== 1 || slot.lastVariant !== variant) {
+      (slot.crackMesh.material as THREE.MeshBasicMaterial).map = getCrackedGlassTexture(variant);
+    }
+    slot.crackMesh.visible = true;
+    slot.shatterMesh.visible = false;
+    if (slot.tintMesh) {
+      slot.tintMesh.visible = true;
+      if (slot.lastState >= 2) {
+        (slot.tintMesh.material as THREE.MeshBasicMaterial).alphaMap = getSolidWhiteAlphaMap();
+      }
+    }
+    slot.lastState = 1;
+    slot.lastVariant = variant;
+    return;
+  }
+
+  // state === 2 ('partial') or 3 ('heavy')
+  const stage: 'partial' | 'heavy' = state === 2 ? 'partial' : 'heavy';
+  if (slot.lastState !== state || slot.lastVariant !== variant) {
+    (slot.shatterMesh.material as THREE.MeshBasicMaterial).map = getShatteredGlassTexture(variant, stage);
+    if (slot.tintMesh) {
+      (slot.tintMesh.material as THREE.MeshBasicMaterial).alphaMap = getGlassHoleAlphaMap(variant, stage);
+    }
+  }
+  slot.crackMesh.visible = false;
+  slot.shatterMesh.visible = true;
+  if (slot.tintMesh) {
+    slot.tintMesh.visible = true;
+  }
+  slot.lastState = state;
+  slot.lastVariant = variant;
 }
 
 const _instDummy = new THREE.Object3D();
@@ -283,46 +450,30 @@ function addWindshieldFrame(
     opacity: 0.16,
     depthWrite: false,
   });
+  const glintMeshes: THREE.Mesh[] = [];
   [-1, 1].forEach((side) => {
     const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.06, h - 0.12), glintMat);
     strip.position.set(side * (width * 0.5 - 0.075), h * 0.5, -0.01);
     frameGrp.add(strip);
+    glintMeshes.push(strip);
   });
 
-  // Interior windshield crack & shatter overlays (hidden until vehicle sustains front damage)
-  const crackOverlay = new THREE.Mesh(
-    new THREE.PlaneGeometry(width * 0.94, h * 0.9),
-    new THREE.MeshBasicMaterial({
-      map: getCrackedGlassTexture(),
-      transparent: true,
-      opacity: 0.84,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
+  // Interior windshield crack & shatter slot aligned 1:1 with exterior rotation.y = Math.PI
+  const windshieldSlot = createGlassSlot(
+    frameGrp,
+    width * 0.94,
+    h * 0.92,
+    0,
+    h * 0.5,
+    0.015,
+    Math.PI,
+    { withTintPane: false, glintMeshes }
   );
-  crackOverlay.position.set(0, h * 0.5, 0.015);
-  crackOverlay.visible = false;
-  frameGrp.add(crackOverlay);
-
-  const shatterOverlay = new THREE.Mesh(
-    new THREE.PlaneGeometry(width * 0.96, h * 0.94),
-    new THREE.MeshBasicMaterial({
-      map: getShatteredWindshieldTexture(),
-      transparent: true,
-      opacity: 0.94,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
-  );
-  shatterOverlay.position.set(0, h * 0.5, 0.018);
-  shatterOverlay.visible = false;
-  frameGrp.add(shatterOverlay);
 
   if (damageOut) {
     damageOut.windshieldFrame = frameGrp;
     damageOut.windshieldBaseRotZ = frameGrp.rotation.z;
-    damageOut.windshieldCrack = crackOverlay;
-    damageOut.windshieldShatter = shatterOverlay;
+    damageOut.windshieldSlot = windshieldSlot;
   }
 
   if (wipersOut) {
@@ -348,7 +499,8 @@ function addRearWindowFrame(
   zPos: number,
   pillarColor: number,
   lowerWallMat: THREE.Material,
-  floorY: number
+  floorY: number,
+  onSlot?: (slot: CockpitGlassSlot) => void
 ): void {
   const h = topY - bottomY;
   const pillarMat = new THREE.MeshLambertMaterial({ color: pillarColor });
@@ -372,6 +524,20 @@ function addRearWindowFrame(
   );
   highBrake.position.set(0, topY - 0.08, zPos - 0.05);
   root.add(topBar, highBrake);
+
+  if (onSlot) {
+    const slot = createGlassSlot(
+      root,
+      Math.max(0.4, width - 0.16),
+      Math.max(0.28, h - 0.08),
+      0,
+      bottomY + h * 0.5,
+      zPos - 0.015,
+      0,
+      { withTintPane: true, tintOpacity: 0.16 }
+    );
+    onSlot(slot);
+  }
 }
 
 function addCornerGuidePoles(
@@ -1212,7 +1378,44 @@ function buildCarCockpit(isVip: boolean): CockpitRig {
     root.add(rHead);
   });
 
-  addRearWindowFrame(root, halfW * 1.82, 1.12, cabTopY - 0.04, 1.38, 0x1e293b, dashMat, 0.52);
+  // Side window glass slots (front & rear door bays per side) synced 1:1 with exterior glass
+  const leftWindowSlots: CockpitGlassSlot[] = [];
+  const rightWindowSlots: CockpitGlassSlot[] = [];
+  damageRefs.leftWindowSlots = leftWindowSlots;
+  damageRefs.rightWindowSlots = rightWindowSlots;
+  const carWinH = Math.max(0.32, cabTopY - 1.12);
+  const carWinY = 1.08 + carWinH * 0.5;
+  ([-1, 1] as const).forEach((side) => {
+    const gx = side * (halfW - 0.03);
+    const rotY = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+    const frontSlot = createGlassSlot(root, 0.94, carWinH, gx, carWinY, -0.12, rotY, {
+      withTintPane: true,
+      tintOpacity: isVip ? 0.24 : 0.18,
+    });
+    const rearSlot = createGlassSlot(root, 0.62, carWinH, gx, carWinY, 0.82, rotY, {
+      withTintPane: true,
+      tintOpacity: isVip ? 0.24 : 0.18,
+    });
+    if (side < 0) {
+      leftWindowSlots.push(frontSlot, rearSlot);
+    } else {
+      rightWindowSlots.push(frontSlot, rearSlot);
+    }
+  });
+
+  addRearWindowFrame(
+    root,
+    halfW * 1.82,
+    1.12,
+    cabTopY - 0.04,
+    1.38,
+    0x1e293b,
+    dashMat,
+    0.52,
+    (slot) => {
+      damageRefs.rearGlassSlot = slot;
+    }
+  );
 
   // Instrument cluster & Steering wheel
   const cluster = makeGaugePanel('car', 0.42, 0.15);
@@ -1335,7 +1538,7 @@ function buildBusOrTruckCockpit(
     : isDD
       ? 0xb91c1c
       : isLocal
-        ? 0x15803d
+        ? 0x0b3b9c
         : 0x06a7e2;
 
   const wallInteriorColor = isTruck
@@ -1343,7 +1546,7 @@ function buildBusOrTruckCockpit(
     : isDD
       ? 0xd6cfc2
       : isLocal
-        ? 0xbbe0c5
+        ? 0xdbeafe
         : 0xdbeafe;
 
   const busVariant: 'blue' | 'dd' | 'local' = isDD ? 'dd' : isLocal ? 'local' : 'blue';
@@ -1418,7 +1621,7 @@ function buildBusOrTruckCockpit(
   gearStick.rotation.x = 0.18;
   const gearKnob = new THREE.Mesh(
     new THREE.SphereGeometry(0.048, 8, 6),
-    new THREE.MeshBasicMaterial({ color: isLocal ? 0xef4444 : 0x38bdf8 })
+    new THREE.MeshBasicMaterial({ color: isLocal ? 0x0b3b9c : 0x38bdf8 })
   );
   gearKnob.position.set(0.16, dashY + 0.22, dashZ + 0.6);
   root.add(gearStick, gearKnob);
@@ -1451,7 +1654,7 @@ function buildBusOrTruckCockpit(
     isLocal || isTruck ? 2 : 3,
     0x111827,
     0x334155,
-    isLocal ? 0x22c55e : isDD ? 0xef4444 : isTruck ? 0xfacc15 : 0x06a7e2
+    isLocal ? 0x0b3b9c : isDD ? 0xef4444 : isTruck ? 0xfacc15 : 0x06a7e2
   );
   steeringPivot.position.set(driverX, dashY + 0.1, dashZ + 0.44);
   steeringPivot.rotation.x = -0.82;
@@ -1500,11 +1703,14 @@ function buildBusOrTruckCockpit(
     makeInstancedBoxes(root, 0.045, 0.08, 0.02, tasselMat, tasselTransforms);
     root.add(cabFloor, cabRoof, cabDome);
 
-    // Animated left & right interior truck cab doors!
+    damageRefs.leftWindowSlots = [];
+    damageRefs.rightWindowSlots = [];
+
+    // Animated left & right interior truck cab doors with synced breakable door window glass!
     const doorLen = 1.02;
     const doorH = topY - floorY - 0.06;
     const doorHingeZ = dashZ + 0.26;
-    [-1, 1].forEach((side) => {
+    ([-1, 1] as const).forEach((side) => {
       const sx = side * halfW;
       const bPillar = new THREE.Mesh(new THREE.BoxGeometry(0.12, topY - floorY, 0.18), bodyPaintMat);
       bPillar.position.set(sx, (topY + floorY) * 0.5, cabBackZ + 0.04);
@@ -1521,10 +1727,21 @@ function buildBusOrTruckCockpit(
       doorTopBar.position.set(0, doorH - 0.04, doorLen * 0.5);
       const doorRearFrame = new THREE.Mesh(new THREE.BoxGeometry(0.08, doorH, 0.08), bodyPaintMat);
       doorRearFrame.position.set(0, doorH * 0.5, doorLen - 0.04);
-      const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.02, doorH - 0.78, doorLen - 0.14), glassPaneMat);
-      doorGlass.position.set(0, 0.72 + (doorH - 0.78) * 0.5, doorLen * 0.5);
 
-      doorPivot.add(doorLower, doorArmrest, doorCrank, doorTopBar, doorRearFrame, doorGlass);
+      const doorWinSlot = createGlassSlot(
+        doorPivot,
+        doorLen - 0.14,
+        doorH - 0.78,
+        0,
+        0.72 + (doorH - 0.78) * 0.5,
+        doorLen * 0.5,
+        side > 0 ? Math.PI / 2 : -Math.PI / 2,
+        { withTintPane: true, tintOpacity: 0.2 }
+      );
+      if (side < 0) damageRefs.leftWindowSlots!.push(doorWinSlot);
+      else damageRefs.rightWindowSlots!.push(doorWinSlot);
+
+      doorPivot.add(doorLower, doorArmrest, doorCrank, doorTopBar, doorRearFrame);
       root.add(bPillar, doorPivot);
       doors.push({
         pivot: doorPivot,
@@ -1552,7 +1769,19 @@ function buildBusOrTruckCockpit(
     });
 
     // Rear cab bulkhead with folk-art wall + wide rear window looking onto wooden cargo bed
-    addRearWindowFrame(root, cabW - 0.1, floorY + 0.78, topY - 0.12, cabBackZ, cabColor, wallMat, floorY);
+    addRearWindowFrame(
+      root,
+      cabW - 0.1,
+      floorY + 0.78,
+      topY - 0.12,
+      cabBackZ,
+      cabColor,
+      wallMat,
+      floorY,
+      (slot) => {
+        damageRefs.rearGlassSlot = slot;
+      }
+    );
 
     const cargoMat = new THREE.MeshLambertMaterial({ color: 0x166534 });
     const woodBedMat = new THREE.MeshLambertMaterial({ map: getInteriorFloorTexture('wood_bed') });
@@ -1728,6 +1957,40 @@ function buildBusOrTruckCockpit(
     const curtainMat = new THREE.MeshLambertMaterial({ map: getBusCurtainTexture(busVariant) });
     makeInstancedBoxes(root, 0.03, pillarH * 0.94, 0.18, curtainMat, curtainTransforms);
 
+    // Individual lower-deck side window glass slots aligned 1:1 with exterior bus window bays
+    damageRefs.leftWindowSlots = [];
+    damageRefs.rightWindowSlots = [];
+    const lowLeftBounds = isDD
+      ? [-2.95, -1.65, -0.35, 0.95, 2.25, 3.55]
+      : isLocal
+        ? [-2.99, -1.6, -0.2, 1.2, 2.55, 3.9]
+        : [-3.09, -1.6, -0.2, 1.2, 2.55, 4.12];
+    const lowRightBounds = isDD
+      ? [-3.1, -1.86, -0.62, 0.62, 1.86, 3.1]
+      : isLocal
+        ? [-3.9, -2.85, -1.5, -0.15, 1.2, 2.55, 3.9]
+        : [-4.12, -2.85, -1.5, -0.15, 1.2, 2.55, 4.12];
+    for (let bi = 0; bi < lowLeftBounds.length - 1; bi++) {
+      const z0 = lowLeftBounds[bi] + 0.03;
+      const z1 = lowLeftBounds[bi + 1] - 0.03;
+      damageRefs.leftWindowSlots.push(
+        createGlassSlot(root, z1 - z0, pillarH, -(halfW - 0.042), pillarY, (z0 + z1) * 0.5, -Math.PI / 2, {
+          withTintPane: true,
+          tintOpacity: 0.16,
+        })
+      );
+    }
+    for (let bi = 0; bi < lowRightBounds.length - 1; bi++) {
+      const z0 = lowRightBounds[bi] + 0.03;
+      const z1 = lowRightBounds[bi + 1] - 0.03;
+      damageRefs.rightWindowSlots.push(
+        createGlassSlot(root, z1 - z0, pillarH, halfW - 0.042, pillarY, (z0 + z1) * 0.5, Math.PI / 2, {
+          withTintPane: true,
+          tintOpacity: 0.16,
+        })
+      );
+    }
+
     // Instanced 2+2 textured woven passenger seat cushions, backrests, grab handles & straps
     const seatCushions: Array<{ x: number; y: number; z: number }> = [];
     const seatBacks: Array<{ x: number; y: number; z: number }> = [];
@@ -1897,6 +2160,65 @@ function buildBusOrTruckCockpit(
       });
       root.add(upperDash, upperCeiling, upperFrontFrame, upperSeatL, upperSeatR);
 
+      // Upper deck front windshield, side window bays & rear window aligned 1:1 with exterior DD bus
+      const upWinH = 0.88;
+      const upWinY = upperDeckFloorY + 0.92;
+      damageRefs.windshieldUpperSlot = createGlassSlot(
+        root,
+        cabW - 0.28,
+        upWinH,
+        0,
+        upWinY,
+        glassZ + 0.02,
+        Math.PI,
+        { withTintPane: false }
+      );
+
+      ([-1, 1] as const).forEach((side) => {
+        const upSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.48, cabinLen), wallMat);
+        upSkirt.position.set(side * halfW, upperDeckFloorY + 0.24, cabinMidZ);
+        root.add(upSkirt);
+      });
+
+      damageRefs.leftWindowUpperSlots = [];
+      damageRefs.rightWindowUpperSlots = [];
+      const upLeftBounds = [-3.25, -1.78, -0.31, 1.16, 2.63, 4.1];
+      const upRightBounds = [-4.1, -2.73, -1.36, 0.0, 1.37, 2.74, 4.1];
+      for (let bi = 0; bi < upLeftBounds.length - 1; bi++) {
+        const z0 = upLeftBounds[bi] + 0.03;
+        const z1 = upLeftBounds[bi + 1] - 0.03;
+        damageRefs.leftWindowUpperSlots.push(
+          createGlassSlot(root, z1 - z0, upWinH, -(halfW - 0.042), upWinY, (z0 + z1) * 0.5, -Math.PI / 2, {
+            withTintPane: true,
+            tintOpacity: 0.16,
+          })
+        );
+      }
+      for (let bi = 0; bi < upRightBounds.length - 1; bi++) {
+        const z0 = upRightBounds[bi] + 0.03;
+        const z1 = upRightBounds[bi + 1] - 0.03;
+        damageRefs.rightWindowUpperSlots.push(
+          createGlassSlot(root, z1 - z0, upWinH, halfW - 0.042, upWinY, (z0 + z1) * 0.5, Math.PI / 2, {
+            withTintPane: true,
+            tintOpacity: 0.16,
+          })
+        );
+      }
+
+      addRearWindowFrame(
+        root,
+        cabW - 0.12,
+        upperDeckFloorY + 0.5,
+        upperDeckTopY - 0.12,
+        rearZ,
+        cabColor,
+        wallMat,
+        upperDeckFloorY,
+        (slot) => {
+          damageRefs.rearGlassUpperSlot = slot;
+        }
+      );
+
       seats.push(
         {
           id: 'dd_upper_left',
@@ -1930,7 +2252,10 @@ function buildBusOrTruckCockpit(
       rearZ,
       cabColor,
       wallMat,
-      floorY
+      floorY,
+      (slot) => {
+        damageRefs.rearGlassSlot = slot;
+      }
     );
 
     // Seated NPC passengers aligned to real seat coordinates
@@ -1978,7 +2303,7 @@ function buildBusOrTruckCockpit(
   const banner = isTruck
     ? { text: 'আল্লাহ ভরসা · যশোর ট্রাক', bg: '#b91c1c', fg: '#fef08a' }
     : isLocal
-      ? { text: 'লোকাল সার্ভিস · মা-বাবার দোয়া', bg: '#facc15', fg: '#991b1b' }
+      ? { text: 'গড়াই · খুলনা-কুষ্টিয়া-পাবনা', bg: '#0b3b9c', fg: '#facc15' }
       : isDD
         ? { text: 'যবিপ্রবি দোতলা বাস (BRTC)', bg: '#991b1b', fg: '#fef08a' }
         : { text: 'যশোর বিজ্ঞান ও প্রযুক্তি বিশ্ববিদ্যালয়', bg: '#0369a1', fg: '#ffffff' };
@@ -2169,22 +2494,30 @@ export class CockpitManager {
         (targetAngle - rig.speedNeedle.rotation.z) * Math.min(1, 10 * dt);
     }
 
-    // Apply real-time interior cockpit crash damage (or cleanly reset when vehicle is undamaged)
-    if (dr.windshieldCrack && dr.windshieldShatter) {
-      const gs = dmg ? dmg.glassState : 0;
-      if (gs >= 2) {
-        dr.windshieldCrack.visible = false;
-        dr.windshieldShatter.visible = true;
-      } else if (gs === 1 || frontDmg >= 0.22) {
-        dr.windshieldCrack.visible = true;
-        dr.windshieldShatter.visible = false;
-        const cMat = dr.windshieldCrack.material as THREE.MeshBasicMaterial;
-        cMat.opacity = Math.min(0.92, 0.58 + frontDmg * 0.45);
-      } else {
-        dr.windshieldCrack.visible = false;
-        dr.windshieldShatter.visible = false;
+    // Sync all interior cockpit glass slots 1:1 with exterior mesh glass states & random break variants
+    syncGlassSlot(dr.windshieldSlot, dmg?.windshield);
+    syncGlassSlot(dr.windshieldUpperSlot, dmg?.windshieldUpper);
+    syncGlassSlot(dr.rearGlassSlot, dmg?.rearGlass);
+    syncGlassSlot(dr.rearGlassUpperSlot, dmg?.rearGlassUpper);
+
+    const syncSideArray = (slots: CockpitGlassSlot[] | undefined, wins: GlassSlotDamage[] | undefined) => {
+      if (!slots || slots.length === 0) return;
+      const list = wins ?? [];
+      if (slots.length === 2 && list.length === 3) {
+        syncGlassSlot(slots[0], list[0]);
+        const rearCombined = list[2].state >= list[1].state ? list[2] : list[1];
+        syncGlassSlot(slots[1], rearCombined);
+        return;
       }
-    }
+      for (let i = 0; i < slots.length; i++) {
+        syncGlassSlot(slots[i], list[i]);
+      }
+    };
+    syncSideArray(dr.leftWindowSlots, dmg?.leftWindows);
+    syncSideArray(dr.rightWindowSlots, dmg?.rightWindows);
+    syncSideArray(dr.leftWindowUpperSlots, dmg?.leftWindowsUpper);
+    syncSideArray(dr.rightWindowUpperSlots, dmg?.rightWindowsUpper);
+
     if (dr.windshieldFrame) {
       dr.windshieldFrame.rotation.z =
         (dr.windshieldBaseRotZ ?? 0) + (frontDmg > 0.25 ? asym * 0.032 : 0);

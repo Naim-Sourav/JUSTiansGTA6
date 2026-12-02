@@ -32,6 +32,11 @@ class SoundEngine {
   private lastTrafficHornAt = 0;
   private lastSkidAt = 0;
   private lastAirBrakeAt = 0;
+  private lastEngineRampAt = 0;
+  private lastEngineActive = false;
+  private lastRainRampAt = 0;
+  private lastRainVol = -1;
+  private lastRainFreq = -1;
 
   public async init(): Promise<void> {
     if (this.ready) return;
@@ -137,13 +142,22 @@ class SoundEngine {
       return;
     }
     try {
+      const nowMs = performance.now();
       if (!this.enabled || !active || !vehicle) {
+        if (!this.lastEngineActive) return;
+        this.lastEngineActive = false;
+        this.lastEngineRampAt = nowMs;
         this.engineGain.gain.rampTo(0, 0.14);
         this.engineSubGain.gain.rampTo(0, 0.14);
         this.dieselChugGain.gain.rampTo(0, 0.12);
         this.turboGain.gain.rampTo(0, 0.12);
         return;
       }
+      if (this.lastEngineActive && nowMs - this.lastEngineRampAt < 45) {
+        return;
+      }
+      this.lastEngineActive = true;
+      this.lastEngineRampAt = nowMs;
 
       const profile = vehicle.soundProfile;
       const targetType: Tone.ToneOscillatorType =
@@ -449,12 +463,27 @@ class SoundEngine {
   public updateRain(intensity: number, active: boolean): void {
     if (!this.ready || !this.rainGain || !this.rainFilter) return;
     try {
+      const nowMs = performance.now();
       if (!this.enabled || !active || intensity <= 0.02) {
-        this.rainGain.gain.rampTo(0, 0.25);
+        if (this.lastRainVol !== 0) {
+          this.lastRainVol = 0;
+          this.lastRainRampAt = nowMs;
+          this.rainGain.gain.rampTo(0, 0.25);
+        }
         return;
       }
       const targetVol = Math.min(0.065, intensity * 0.065);
       const targetFreq = 950 + intensity * 650;
+      if (
+        nowMs - this.lastRainRampAt < 80 ||
+        (Math.abs(targetVol - this.lastRainVol) < 0.002 &&
+          Math.abs(targetFreq - this.lastRainFreq) < 15)
+      ) {
+        return;
+      }
+      this.lastRainRampAt = nowMs;
+      this.lastRainVol = targetVol;
+      this.lastRainFreq = targetFreq;
       this.rainFilter.frequency.rampTo(targetFreq, 0.25);
       this.rainGain.gain.rampTo(targetVol, 0.25);
     } catch {

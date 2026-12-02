@@ -5,6 +5,7 @@ const cachedPaintScrapeTex: Record<number, THREE.CanvasTexture> = {};
 const cachedCrackTexVariants: Record<number, THREE.CanvasTexture> = {};
 const cachedShatterTexVariants: Record<string, THREE.CanvasTexture> = {};
 const cachedHoleAlphaVariants: Record<string, THREE.CanvasTexture> = {};
+let cachedSolidWhiteAlphaTex: THREE.CanvasTexture | null = null;
 const cachedGrilleTex: Record<string, THREE.CanvasTexture> = {};
 let cachedCarHeadlightTex: THREE.CanvasTexture | null = null;
 let cachedCarTaillightTex: THREE.CanvasTexture | null = null;
@@ -82,36 +83,146 @@ export function createPatchedAsphaltTexture(): THREE.CanvasTexture {
   return finalizeColorTexture(c, 1, 10);
 }
 
-export function createBrickFootpathTexture(): THREE.CanvasTexture {
+export function createBrickFootpathTexture(variant = 0): THREE.CanvasTexture {
+  const W = 512;
+  const H = 1024;
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = W;
+  c.height = H;
   const ctx = c.getContext('2d')!;
 
-  // Authentic Shadhinota Shorok sun-baked sandy-beige unpaved road shoulder
-  ctx.fillStyle = '#baa78c';
-  ctx.fillRect(0, 0, 256, 256);
+  // Deterministic PRNG per shoulder side so left & right shoulders look genuinely distinct
+  let seed = (variant === 0 ? 183741 : 729157) >>> 0;
+  const rand = (): number => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
 
-  // Subtle dusty earth, fine gravel & dry soil mottling
-  for (let i = 0; i < 1400; i++) {
-    const shade = i % 4;
-    ctx.fillStyle =
-      shade === 0
-        ? 'rgba(148, 128, 100, 0.34)'
-        : shade === 1
-          ? 'rgba(216, 200, 174, 0.30)'
-          : shade === 2
-            ? 'rgba(126, 110, 88, 0.22)'
-            : 'rgba(170, 152, 124, 0.25)';
-    ctx.fillRect((i * 43) % 256, (i * 89) % 256, 3 + (i % 3), 2 + (i % 3));
+  // Base warm sun-baked sandy soil
+  ctx.fillStyle = '#bca78a';
+  ctx.fillRect(0, 0, W, H);
+
+  // Side-aware horizontal profile: asphalt meets u=1 on left shoulder (variant=0) and u=0 on right shoulder (variant=1)
+  const asphaltOnRight = variant === 0;
+  const edgeGrad = ctx.createLinearGradient(asphaltOnRight ? W : 0, 0, asphaltOnRight ? 0 : W, 0);
+  edgeGrad.addColorStop(0, 'rgba(154, 138, 114, 0.38)');
+  edgeGrad.addColorStop(0.28, 'rgba(202, 184, 155, 0.14)');
+  edgeGrad.addColorStop(0.75, 'rgba(138, 116, 86, 0.10)');
+  edgeGrad.addColorStop(1, 'rgba(104, 110, 74, 0.34)');
+  ctx.fillStyle = edgeGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Seamless vertical wrap helper for soft organic dirt/sand patches
+  const drawWrappedEllipse = (
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    rot: number,
+    color: string
+  ) => {
+    for (const dy of [-H, 0, H]) {
+      const py = cy + dy;
+      if (py + ry < -20 || py - ry > H + 20) continue;
+      ctx.save();
+      ctx.translate(cx, py);
+      ctx.rotate(rot);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  // Layer 1: Large irregular earth/silt/brick-dust patches (breaks up long-distance tiling)
+  const patchPalette = [
+    'rgba(214, 196, 166, 0.22)', // sun-bleached pale sand
+    'rgba(164, 138, 104, 0.24)', // compacted brown silt
+    'rgba(142, 118, 88, 0.19)',  // damp earth dip
+    'rgba(176, 126, 98, 0.16)',  // crushed brick-dust pocket (Bangladeshi roadside)
+    'rgba(196, 178, 148, 0.20)', // warm dry dust drift
+  ];
+  for (let i = 0; i < 95; i++) {
+    const cx = rand() * W;
+    const cy = rand() * H;
+    const rx = 28 + rand() * 76;
+    const ry = 42 + rand() * 130;
+    const rot = (rand() - 0.5) * 0.65;
+    drawWrappedEllipse(cx, cy, rx, ry, rot, patchPalette[i % patchPalette.length]);
   }
 
-  // Faint dusty tire/footpath wheel-wear tracks along the shoulder
-  ctx.fillStyle = 'rgba(146, 130, 108, 0.22)';
-  ctx.fillRect(36, 0, 44, 256);
-  ctx.fillRect(156, 0, 38, 256);
+  // Layer 2: Organic wandering wheel/foot ruts (never straight bars; fade & drift smoothly)
+  const phase1 = rand() * Math.PI * 2;
+  const phase2 = rand() * Math.PI * 2;
+  for (let y = 0; y < H; y += 8) {
+    const t = (y / H) * Math.PI * 2;
+    const alphaMod1 = 0.5 + 0.5 * Math.sin(t * 2 + phase1);
+    const alphaMod2 = 0.5 + 0.5 * Math.cos(t * 3 + phase2);
+    const xBase1 = asphaltOnRight ? W * 0.72 : W * 0.28;
+    const xBase2 = asphaltOnRight ? W * 0.44 : W * 0.56;
+    const x1 = xBase1 + Math.sin(t + phase1) * 16 + Math.cos(t * 2) * 7;
+    const x2 = xBase2 + Math.cos(t + phase2) * 20 + Math.sin(t * 3) * 8;
 
-  return finalizeColorTexture(c, 1, 16);
+    ctx.fillStyle = `rgba(136, 118, 94, ${(0.08 + alphaMod1 * 0.11).toFixed(3)})`;
+    ctx.fillRect(x1 - 14, y, 28, 10);
+    ctx.fillStyle = `rgba(154, 136, 110, ${(0.06 + alphaMod2 * 0.09).toFixed(3)})`;
+    ctx.fillRect(x2 - 11, y, 22, 10);
+  }
+
+  // Layer 3: Medium gravel & pebble clusters scattered non-uniformly
+  for (let cIdx = 0; cIdx < 54; cIdx++) {
+    const gx = rand() * W;
+    const gy = rand() * H;
+    const count = 8 + Math.floor(rand() * 14);
+    const spread = 18 + rand() * 34;
+    for (let k = 0; k < count; k++) {
+      const px = (gx + (rand() - 0.5) * spread + W) % W;
+      const py = (gy + (rand() - 0.5) * spread * 1.4 + H) % H;
+      const sz = 2 + Math.floor(rand() * 5);
+      const tone = rand();
+      ctx.fillStyle =
+        tone < 0.35
+          ? 'rgba(110, 96, 78, 0.48)'
+          : tone < 0.7
+            ? 'rgba(222, 206, 180, 0.42)'
+            : 'rgba(158, 106, 82, 0.38)';
+      ctx.fillRect(px, py, sz, Math.max(2, sz - 1));
+    }
+  }
+
+  // Layer 4: Fine multi-tone sand grain across entire canvas
+  for (let i = 0; i < 4200; i++) {
+    const px = rand() * W;
+    const py = rand() * H;
+    const shade = rand();
+    ctx.fillStyle =
+      shade < 0.28
+        ? 'rgba(132, 114, 88, 0.28)'
+        : shade < 0.58
+          ? 'rgba(218, 202, 174, 0.26)'
+          : shade < 0.84
+            ? 'rgba(162, 142, 114, 0.22)'
+            : 'rgba(102, 88, 68, 0.24)';
+    const sz = rand() < 0.75 ? 2 : 3;
+    ctx.fillRect(px, py, sz, sz);
+  }
+
+  // Layer 5: Sparse dry roadside grass wisps & earthy flecks near the outer edge
+  for (let i = 0; i < 190; i++) {
+    const edgeOffset = Math.pow(rand(), 1.8) * (W * 0.34);
+    const px = asphaltOnRight ? edgeOffset : W - edgeOffset;
+    const py = rand() * H;
+    ctx.fillStyle =
+      i % 3 === 0
+        ? 'rgba(92, 114, 56, 0.42)'
+        : i % 3 === 1
+          ? 'rgba(128, 134, 72, 0.36)'
+          : 'rgba(86, 76, 58, 0.38)';
+    ctx.fillRect(px, py, 2 + Math.floor(rand() * 5), 2 + Math.floor(rand() * 4));
+  }
+
+  return finalizeColorTexture(c, 1, 5);
 }
 
 export function createRoadsideGrassVergeTexture(repeatX = 4, repeatY = 1): THREE.CanvasTexture {
@@ -403,91 +514,534 @@ export function createJustDoubleDeckerBoardTexture(busName: string): THREE.Canva
   return finalizeColorTexture(c);
 }
 
-export function createLocalBusSideTexture(busName: string): THREE.CanvasTexture {
+const cachedGaraiTex: Record<string, THREE.CanvasTexture> = {};
+
+function getGaraiOperatorTag(busName: string): { top: string; side: string; code: string } {
+  const upper = busName.toUpperCase();
+  if (upper.includes('SUHAIL')) {
+    return { top: 'SUHAIL', side: 'SUHAIL', code: 'SUHAIL-2026' };
+  }
+  if (upper.includes('SUNDARBAN')) {
+    return { top: 'SUNDARBAN', side: 'Sundarban', code: 'S.E-2026' };
+  }
+  if (upper.includes('SPECIAL') || busName.includes('স্পেশাল')) {
+    return { top: 'A.S.B', side: 'A.S.B SPECIAL', code: 'A.S.B-2026' };
+  }
+  return { top: 'A.S.B', side: 'A.S.B', code: 'A.S.B-2026' };
+}
+
+function drawGaraiRoundLogo(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number
+): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#facc15';
+  ctx.fill();
+  ctx.lineWidth = Math.max(2, r * 0.14);
+  ctx.strokeStyle = '#dc2626';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.78, Math.PI * 0.08, Math.PI * 0.92);
+  ctx.strokeStyle = '#0b3b9c';
+  ctx.lineWidth = Math.max(1.5, r * 0.1);
+  ctx.stroke();
+
+  ctx.fillStyle = '#0b3b9c';
+  ctx.font = `bold ${Math.round(r * 0.62)}px "Hind Siliguri", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('গড়াই', cx, cy + r * 0.04);
+  ctx.restore();
+}
+
+export function createLocalBusSideTexture(
+  busName: string,
+  side: 'left' | 'right' = 'left'
+): THREE.CanvasTexture {
+  const op = getGaraiOperatorTag(busName);
+  const key = `garai_side_${op.top}_${side}`;
+  if (cachedGaraiTex[key]) return cachedGaraiTex[key];
+
   const c = document.createElement('canvas');
   c.width = 1024;
   c.height = 256;
   const ctx = c.getContext('2d')!;
+  const isLeft = side === 'left';
 
-  // Classic Bangladeshi Local Bus emerald green + yellow/red racing stripes
-  ctx.fillStyle = '#15803d';
+  // Pearl white upper waist band + deep cobalt blue lower skirt
+  ctx.fillStyle = '#f4f7fb';
   ctx.fillRect(0, 0, 1024, 256);
 
-  ctx.fillStyle = '#facc15';
-  ctx.fillRect(0, 118, 1024, 34);
-  ctx.fillStyle = '#dc2626';
-  ctx.fillRect(0, 152, 1024, 16);
+  ctx.fillStyle = '#0b3b9c';
+  ctx.beginPath();
+  if (isLeft) {
+    // Left side: x=0 is FRONT, x=1024 is REAR
+    ctx.moveTo(0, 34);
+    ctx.quadraticCurveTo(105, 58, 225, 122);
+    ctx.lineTo(1024, 122);
+    ctx.lineTo(1024, 256);
+    ctx.lineTo(0, 256);
+  } else {
+    // Right side: x=0 is REAR, x=1024 is FRONT
+    ctx.moveTo(0, 122);
+    ctx.lineTo(799, 122);
+    ctx.quadraticCurveTo(919, 58, 1024, 34);
+    ctx.lineTo(1024, 256);
+    ctx.lineTo(0, 256);
+  }
+  ctx.closePath();
+  ctx.fill();
 
-  // Decorative folk border
-  ctx.strokeStyle = '#fde047';
+  // Subtle deeper blue rocker skirt shadow along very bottom
+  ctx.fillStyle = '#072b75';
+  ctx.fillRect(0, 234, 1024, 22);
+
+  // Crisp red-orange pinstripe separating white & blue
+  ctx.strokeStyle = '#dc2626';
   ctx.lineWidth = 4;
-  ctx.strokeRect(10, 10, 1004, 236);
+  ctx.beginPath();
+  if (isLeft) {
+    ctx.moveTo(0, 34);
+    ctx.quadraticCurveTo(105, 58, 225, 122);
+    ctx.lineTo(1024, 122);
+  } else {
+    ctx.moveTo(0, 122);
+    ctx.lineTo(799, 122);
+    ctx.quadraticCurveTo(919, 58, 1024, 34);
+  }
+  ctx.stroke();
 
+  // Vertical aluminum body panel seam ribs
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.14)';
+  ctx.lineWidth = 2;
+  for (let px = 128; px < 1024; px += 128) {
+    ctx.beginPath();
+    ctx.moveTo(px, 6);
+    ctx.lineTo(px, 246);
+    ctx.stroke();
+  }
+
+  // Wheel arch cutouts (front wheel @ z=-2.45 -> ~198px from front; rear wheel @ z=+2.25 -> ~224px from rear)
+  const frontWheelX = isLeft ? 198 : 826;
+  const rearWheelX = isLeft ? 800 : 224;
+  [frontWheelX, rearWheelX].forEach((wx) => {
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(wx, 256, 70, Math.PI, 0);
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(wx, 256, 71, Math.PI * 1.02, -0.02);
+    ctx.stroke();
+  });
+
+  // Amber side reflector lamps along lower blue skirt
+  ctx.fillStyle = '#f59e0b';
+  [120, 420, 620, 910].forEach((lx) => {
+    ctx.fillRect(lx - 8, 214, 16, 6);
+  });
+
+  // Rear quarter blue/red/white oval roundel straddling white/blue border
+  const roundelX = isLeft ? 912 : 112;
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(roundelX, 122, 22, 40, 0, Math.PI, Math.PI * 2);
+  ctx.fillStyle = '#0b3b9c';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(roundelX, 122, 22, 40, 0, 0, Math.PI);
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 46px "Hind Siliguri", sans-serif';
+  ctx.fill();
+  ctx.strokeStyle = '#0b3b9c';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.ellipse(roundelX, 122, 22, 40, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(roundelX - 21, 117, 42, 10);
+  ctx.restore();
+
+  // Rear lower skirt gold/yellow HINO AK1J SERIES lettering (like images 2 & 4)
+  ctx.fillStyle = '#facc15';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(busName, 512, 62);
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText(op.top, roundelX, 184);
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText('HINO AK1J SERIES', roundelX, 206);
 
-  ctx.fillStyle = '#fef08a';
-  ctx.font = 'bold 26px "Hind Siliguri", sans-serif';
-  ctx.fillText('যশোর ↔ চুড়ামনকাটি ↔ যবিপ্রবি গেট (লোকাল)', 512, 206);
+  // Middle white waist: "গড়াই পরিবহন" + Operator + route + yellow Garai round crest
+  const logoX = isLeft ? 310 : 720;
+  const textCenterX = isLeft ? 560 : 464;
+  drawGaraiRoundLogo(ctx, logoX, 64, 28);
 
-  return finalizeColorTexture(c);
+  // Red "গড়াই" script + blue "পরিবহন"
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#dc2626';
+  ctx.font = 'italic bold 58px "Hind Siliguri", sans-serif';
+  ctx.fillText('গড়াই', textCenterX - 96, 58);
+
+  ctx.fillStyle = '#0b3b9c';
+  ctx.font = 'bold 17px "Hind Siliguri", sans-serif';
+  ctx.fillText('পরিবহন', textCenterX - 30, 82);
+
+  // Operator title + route box
+  ctx.fillStyle = op.top === 'SUHAIL' ? '#dc2626' : '#0b3b9c';
+  ctx.font = 'bold 34px Georgia, serif';
+  ctx.fillText(op.side, textCenterX + 106, 50);
+
+  ctx.fillStyle = '#0b3b9c';
+  ctx.font = 'bold 18px "Hind Siliguri", sans-serif';
+  ctx.fillText('খুলনা-কুষ্টিয়া-পাবনা', textCenterX + 106, 86);
+
+  const tex = finalizeColorTexture(c);
+  cachedGaraiTex[key] = tex;
+  return tex;
 }
 
 export function createLocalBusWindshieldTexture(busName: string): THREE.CanvasTexture {
+  const op = getGaraiOperatorTag(busName);
+  const key = `garai_windshield_${op.top}`;
+  if (cachedGaraiTex[key]) return cachedGaraiTex[key];
+
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 384;
   const ctx = c.getContext('2d')!;
 
   const g = ctx.createLinearGradient(0, 0, 0, 384);
-  g.addColorStop(0, 'rgba(15, 39, 54, 0.84)');
-  g.addColorStop(0.45, 'rgba(30, 58, 76, 0.56)');
-  g.addColorStop(1, 'rgba(17, 24, 39, 0.64)');
+  g.addColorStop(0, 'rgba(9, 17, 34, 0.84)');
+  g.addColorStop(0.45, 'rgba(18, 32, 54, 0.38)');
+  g.addColorStop(1, 'rgba(10, 18, 32, 0.56)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 512, 384);
 
-  // Destination banner on top of windshield
-  ctx.fillStyle = '#facc15';
-  ctx.fillRect(24, 16, 464, 58);
-  ctx.strokeStyle = '#dc2626';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(24, 16, 464, 58);
+  // Blue sun-visor top band
+  ctx.fillStyle = '#0b3b9c';
+  ctx.fillRect(10, 10, 492, 26);
 
-  ctx.fillStyle = '#991b1b';
-  ctx.font = 'bold 30px "Hind Siliguri", sans-serif';
+  // Bold yellow block operator letters at top of glass ("A.S.B" / "SUHAIL")
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(busName, 256, 45);
+  ctx.font = 'bold 58px Georgia, serif';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#111827';
+  ctx.strokeText(op.top, 256, 72);
+  ctx.fillStyle = '#facc15';
+  ctx.fillText(op.top, 256, 72);
 
+  // Large white Bengali "গড়াই" below yellow letters
+  ctx.font = 'italic bold 66px "Hind Siliguri", sans-serif';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+  ctx.strokeText('গড়াই', 184, 140);
   ctx.fillStyle = '#ffffff';
+  ctx.fillText('গড়াই', 184, 140);
+
+  // Circular Garai crest on passenger side + yellow Kushtia-Khulna-Pabna route text
+  drawGaraiRoundLogo(ctx, 376, 140, 34);
   ctx.font = 'bold 24px "Hind Siliguri", sans-serif';
-  ctx.fillText('যশোর - চুড়ামনকাটি - কালীগঞ্জ', 256, 104);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.strokeText('কুষ্টিয়া-খুলনা', 376, 198);
+  ctx.fillStyle = '#fde047';
+  ctx.fillText('কুষ্টিয়া-খুলনা', 376, 198);
+  ctx.strokeText('পাবনা', 376, 224);
+  ctx.fillText('পাবনা', 376, 224);
 
-  // Helper / Route placard on dashboard
-  ctx.fillStyle = '#ef4444';
-  ctx.fillRect(324, 316, 150, 38);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 20px "Hind Siliguri", sans-serif';
-  ctx.fillText('সিটিং / লোকাল', 399, 336);
+  // Small lower corner permit/sticker decals (like image 3)
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(28, 332, 42, 22);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(436, 336, 44, 18);
 
+  // Twin bottom-mounted parallel windshield wipers
   ctx.strokeStyle = '#090d16';
-  ctx.lineWidth = 10;
+  ctx.lineWidth = 9;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(118, 376);
-  ctx.lineTo(242, 205);
-  ctx.moveTo(394, 376);
-  ctx.lineTo(270, 205);
+  ctx.moveTo(156, 372);
+  ctx.lineTo(244, 212);
+  ctx.moveTo(398, 372);
+  ctx.lineTo(298, 208);
   ctx.stroke();
 
+  // Black rubber windshield gasket border
   ctx.strokeStyle = '#090d16';
   ctx.lineWidth = 14;
   ctx.strokeRect(7, 7, 498, 370);
 
-  return finalizeColorTexture(c);
+  const tex = finalizeColorTexture(c);
+  cachedGaraiTex[key] = tex;
+  return tex;
+}
+
+export function createLocalBusFrontMaskTexture(busName: string): THREE.CanvasTexture {
+  const op = getGaraiOperatorTag(busName);
+  const key = `garai_front_${op.top}`;
+  if (cachedGaraiTex[key]) return cachedGaraiTex[key];
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  // Pearl white upper mask
+  ctx.fillStyle = '#f4f7fb';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Iconic deep cobalt blue V/gullwing bumper contour sweeping up under headlights
+  ctx.fillStyle = '#0b3b9c';
+  ctx.beginPath();
+  ctx.moveTo(0, 128);
+  ctx.lineTo(132, 166);
+  ctx.lineTo(176, 196);
+  ctx.lineTo(336, 196);
+  ctx.lineTo(380, 166);
+  ctx.lineTo(512, 128);
+  ctx.lineTo(512, 256);
+  ctx.lineTo(0, 256);
+  ctx.closePath();
+  ctx.fill();
+
+  // White fog-lamp pocket frames inside blue bumper corners
+  ctx.strokeStyle = '#f4f7fb';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(18, 152);
+  ctx.lineTo(120, 178);
+  ctx.lineTo(108, 224);
+  ctx.lineTo(16, 216);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(494, 152);
+  ctx.lineTo(392, 178);
+  ctx.lineTo(404, 224);
+  ctx.lineTo(496, 216);
+  ctx.closePath();
+  ctx.stroke();
+
+  // Left cursive "Have a Nice Tour" & code ("A.S.B-2026")
+  ctx.fillStyle = '#15803d';
+  ctx.font = 'italic bold 19px Georgia, serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Have a Nice Tour', 18, 36);
+  ctx.fillStyle = '#0b3b9c';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText(op.code, 22, 58);
+
+  // Right bold black "HINO"
+  ctx.fillStyle = '#111827';
+  ctx.font = 'italic bold 26px sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText('HINO', 492, 42);
+
+  // Center winged chrome Hino emblem
+  ctx.fillStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.moveTo(192, 34);
+  ctx.lineTo(256, 52);
+  ctx.lineTo(320, 34);
+  ctx.lineTo(298, 56);
+  ctx.lineTo(256, 62);
+  ctx.lineTo(214, 56);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.ellipse(256, 48, 16, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Upper & lower trapezoidal dark slatted grilles
+  [
+    { y: 74, h: 60, topW: 168, botW: 140 },
+    { y: 152, h: 48, topW: 138, botW: 118 },
+  ].forEach((gr) => {
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.moveTo(256 - gr.topW * 0.5, gr.y);
+    ctx.lineTo(256 + gr.topW * 0.5, gr.y);
+    ctx.lineTo(256 + gr.botW * 0.5, gr.y + gr.h);
+    ctx.lineTo(256 - gr.botW * 0.5, gr.y + gr.h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Horizontal chrome slats
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 2;
+    for (let sy = gr.y + 12; sy < gr.y + gr.h - 6; sy += 12) {
+      ctx.beginPath();
+      ctx.moveTo(256 - gr.botW * 0.44, sy);
+      ctx.lineTo(256 + gr.botW * 0.44, sy);
+      ctx.stroke();
+    }
+
+    // Center Hino 'H' ring badge
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(256, gr.y + gr.h * 0.5, 16, 12, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+
+  // Green Bangladeshi commercial number plate at bottom center
+  ctx.fillStyle = '#15803d';
+  ctx.fillRect(216, 212, 80, 26);
+  ctx.strokeStyle = '#dcfce7';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(216, 212, 80, 26);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 11px "Hind Siliguri", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('যশোর-ব-১১', 256, 226);
+
+  const tex = finalizeColorTexture(c);
+  cachedGaraiTex[key] = tex;
+  return tex;
+}
+
+export function createLocalBusRearGlassTexture(): THREE.CanvasTexture {
+  const key = 'garai_rear_glass';
+  if (cachedGaraiTex[key]) return cachedGaraiTex[key];
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 192;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = 'rgba(10, 16, 28, 0.90)';
+  ctx.fillRect(0, 0, 512, 192);
+
+  // Far-left circular sticker
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+  ctx.beginPath();
+  ctx.arc(54, 72, 32, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Large light-blue/white "গড়াই"
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#e0f2fe';
+  ctx.font = 'italic bold 78px "Hind Siliguri", sans-serif';
+  ctx.fillText('গড়াই', 208, 76);
+
+  // Right-side "কুষ্টিয়া / খুলনা"
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 34px "Hind Siliguri", sans-serif';
+  ctx.fillText('কুষ্টিয়া', 418, 56);
+  ctx.fillText('খুলনা', 418, 102);
+
+  // Center bottom Hino lettering
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillText('HINO', 256, 168);
+
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 502, 182);
+
+  const tex = finalizeColorTexture(c);
+  cachedGaraiTex[key] = tex;
+  return tex;
+}
+
+export function createLocalBusRearBodyTexture(): THREE.CanvasTexture {
+  const key = 'garai_rear_body';
+  if (cachedGaraiTex[key]) return cachedGaraiTex[key];
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 320;
+  const ctx = c.getContext('2d')!;
+
+  // White upper deck + deep cobalt blue lower rear bumper
+  ctx.fillStyle = '#f4f7fb';
+  ctx.fillRect(0, 0, 512, 194);
+  ctx.fillStyle = '#0b3b9c';
+  ctx.fillRect(0, 194, 512, 126);
+
+  // 3-left + 3-right round chrome-ringed marker lights under rear glass
+  [36, 68, 100, 412, 444, 476].forEach((mx, idx) => {
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.arc(mx, 22, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = idx === 1 || idx === 4 ? '#f8fafc' : idx === 0 || idx === 5 ? '#dc2626' : '#f59e0b';
+    ctx.beginPath();
+    ctx.arc(mx, 22, 6, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Route banner text "খুলনা-কুষ্টিয়া-পাবনা"
+  ctx.fillStyle = '#0b3b9c';
+  ctx.font = 'bold 26px "Hind Siliguri", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('খুলনা-কুষ্টিয়া-পাবনা', 256, 52);
+
+  // Molded trapezoidal rear engine-hood ribs
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(94, 184);
+  ctx.lineTo(132, 74);
+  ctx.lineTo(380, 74);
+  ctx.lineTo(418, 184);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+  for (let ry = 94; ry <= 170; ry += 18) {
+    ctx.fillRect(142, ry, 228, 5);
+  }
+
+  // Huge red Bengali "গড়াই" across the rear engine lid
+  ctx.fillStyle = '#dc2626';
+  ctx.font = 'italic bold 82px "Hind Siliguri", sans-serif';
+  ctx.fillText('গড়াই', 256, 134);
+
+  // Thin red horizontal trim line
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(0, 190, 512, 7);
+
+  // Sculpted blue bumper recessed plate & vertical white side accents
+  ctx.fillStyle = '#072b75';
+  ctx.fillRect(128, 226, 256, 62);
+  ctx.strokeStyle = '#1d4ed8';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(128, 226, 256, 62);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(46, 232, 10, 74);
+  ctx.fillRect(456, 232, 10, 74);
+
+  // Green commercial rear number plate
+  ctx.fillStyle = '#15803d';
+  ctx.fillRect(216, 244, 80, 26);
+  ctx.strokeStyle = '#dcfce7';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(216, 244, 80, 26);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 11px "Hind Siliguri", sans-serif';
+  ctx.fillText('যশোর-ব-১১', 256, 258);
+
+  const tex = finalizeColorTexture(c);
+  cachedGaraiTex[key] = tex;
+  return tex;
 }
 
 export function createRickshawHoodTexture(): THREE.CanvasTexture {
@@ -881,7 +1435,7 @@ function makeSeededRand(seed: number): () => number {
 }
 
 export function getPaintScrapeTexture(variant = 0): THREE.CanvasTexture {
-  const v = ((Math.floor(variant) % 3) + 3) % 3;
+  const v = ((Math.floor(variant) % 6) + 6) % 6;
   if (cachedPaintScrapeTex[v]) return cachedPaintScrapeTex[v];
 
   const c = document.createElement('canvas');
@@ -890,24 +1444,26 @@ export function getPaintScrapeTexture(variant = 0): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, 512, 192);
 
-  const rand = makeSeededRand(701 + v * 97);
-  const centerY = 96 + (v - 1) * 8;
+  const rand = makeSeededRand(701 + v * 131);
+  const centerY = 96 + ((v % 3) - 1) * 11;
+  const bandScale = v >= 3 ? 1.12 : 0.92;
 
-  // 1. Dark curled chipped-paint outer border along the longitudinal scrape band
+  // 1. Dark curled chipped-paint outer border -> chalky primer -> stamped steel core
   for (let pass = 0; pass < 3; pass++) {
     ctx.beginPath();
     const topPts: Array<[number, number]> = [];
     const botPts: Array<[number, number]> = [];
-    const steps = 18;
+    const steps = 22;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      const x = 18 + t * 476;
-      const env = Math.sin(Math.pow(t, 0.85) * Math.PI);
-      const halfH = (22 + env * 34) * (pass === 0 ? 1.0 : pass === 1 ? 0.76 : 0.46);
+      const x = 14 + t * 484;
+      const env = Math.sin(Math.pow(t, v % 2 === 0 ? 0.8 : 1.15) * Math.PI);
+      const wave = Math.sin(t * Math.PI * (2 + (v % 3))) * 7;
+      const halfH = (18 + env * 36) * bandScale * (pass === 0 ? 1.0 : pass === 1 ? 0.74 : 0.44);
       const jitterT = (rand() - 0.5) * 18 * env;
       const jitterB = (rand() - 0.5) * 18 * env;
-      topPts.push([x, centerY - halfH + jitterT]);
-      botPts.push([x, centerY + halfH + jitterB]);
+      topPts.push([x, centerY + wave - halfH + jitterT]);
+      botPts.push([x, centerY + wave + halfH + jitterB]);
     }
     ctx.moveTo(topPts[0][0], topPts[0][1]);
     for (let i = 1; i < topPts.length; i++) ctx.lineTo(topPts[i][0], topPts[i][1]);
@@ -915,34 +1471,34 @@ export function getPaintScrapeTexture(variant = 0): THREE.CanvasTexture {
     ctx.closePath();
 
     if (pass === 0) {
-      // Dark paint-edge lip / rubber transfer shadow
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+      // Dark curled paint-edge lip / rubber scuff transfer
+      ctx.fillStyle = v % 2 === 0 ? 'rgba(15, 23, 42, 0.80)' : 'rgba(30, 41, 59, 0.76)';
     } else if (pass === 1) {
       // Exposed chalky grey-white automotive primer undercoat
-      ctx.fillStyle = 'rgba(203, 213, 225, 0.88)';
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.90)';
     } else {
       // Exposed bare stamped steel / sheet metal core
-      const metalGrad = ctx.createLinearGradient(0, centerY - 24, 0, centerY + 24);
-      metalGrad.addColorStop(0, 'rgba(100, 116, 139, 0.94)');
-      metalGrad.addColorStop(0.5, 'rgba(148, 163, 184, 0.96)');
-      metalGrad.addColorStop(1, 'rgba(71, 85, 105, 0.94)');
+      const metalGrad = ctx.createLinearGradient(0, centerY - 26, 0, centerY + 26);
+      metalGrad.addColorStop(0, 'rgba(100, 116, 139, 0.95)');
+      metalGrad.addColorStop(0.45, 'rgba(176, 190, 206, 0.98)');
+      metalGrad.addColorStop(1, 'rgba(71, 85, 105, 0.95)');
       ctx.fillStyle = metalGrad;
     }
     ctx.fill();
   }
 
   // 2. Jagged paint-chip flakes peeling away around the primer & metal scar
-  for (let i = 0; i < 42; i++) {
-    const fx = 28 + rand() * 456;
-    const fy = centerY + (rand() - 0.5) * 92;
-    const fw = 6 + rand() * 22;
-    const fh = 3 + rand() * 9;
+  for (let i = 0; i < 48; i++) {
+    const fx = 22 + rand() * 468;
+    const fy = centerY + (rand() - 0.5) * 102;
+    const fw = 6 + rand() * 24;
+    const fh = 3 + rand() * 10;
     ctx.fillStyle =
       i % 3 === 0
-        ? 'rgba(241, 245, 249, 0.85)'
+        ? 'rgba(241, 245, 249, 0.88)'
         : i % 3 === 1
-          ? 'rgba(15, 23, 42, 0.72)'
-          : 'rgba(148, 163, 184, 0.82)';
+          ? 'rgba(15, 23, 42, 0.76)'
+          : 'rgba(148, 163, 184, 0.84)';
     ctx.beginPath();
     ctx.moveTo(fx, fy);
     ctx.lineTo(fx + fw * 0.6, fy - fh * 0.5);
@@ -952,31 +1508,31 @@ export function getPaintScrapeTexture(variant = 0): THREE.CanvasTexture {
     ctx.fill();
   }
 
-  // 3. Sharp bright bare-metal gouges & dark abrasion grooves running horizontally
-  for (let i = 0; i < 32; i++) {
-    const sx = 24 + rand() * 260;
-    const len = 70 + rand() * 195;
-    const sy = centerY + (rand() - 0.5) * 68;
-    const tilt = (rand() - 0.5) * 10;
+  // 3. Sharp bright bare-metal gouges & dark abrasion grooves running longitudinally
+  for (let i = 0; i < 36; i++) {
+    const sx = 18 + rand() * 250;
+    const len = 75 + rand() * 210;
+    const sy = centerY + (rand() - 0.5) * 76;
+    const tilt = (rand() - 0.5) * 12;
     ctx.strokeStyle =
       i % 3 === 0
-        ? 'rgba(248, 250, 252, 0.92)'
+        ? 'rgba(248, 250, 252, 0.94)'
         : i % 3 === 1
-          ? 'rgba(15, 23, 42, 0.76)'
-          : 'rgba(226, 232, 240, 0.78)';
-    ctx.lineWidth = i % 4 === 0 ? 2.6 : 1.4;
+          ? 'rgba(15, 23, 42, 0.80)'
+          : 'rgba(226, 232, 240, 0.82)';
+    ctx.lineWidth = i % 4 === 0 ? 2.8 : 1.5;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
-    ctx.lineTo(Math.min(498, sx + len), sy + tilt);
+    ctx.lineTo(Math.min(502, sx + len), sy + tilt);
     ctx.stroke();
   }
 
-  // 4. Subtle light rust / wall dust tint in deepest scratches
-  for (let i = 0; i < 10; i++) {
-    const rx = 80 + rand() * 340;
-    const ry = centerY + (rand() - 0.5) * 34;
-    ctx.fillStyle = 'rgba(180, 120, 72, 0.28)';
-    ctx.fillRect(rx, ry, 14 + rand() * 28, 3 + rand() * 5);
+  // 4. Subtle barrier dust / paint transfer streaks in deepest scratches
+  for (let i = 0; i < 12; i++) {
+    const rx = 60 + rand() * 360;
+    const ry = centerY + (rand() - 0.5) * 40;
+    ctx.fillStyle = v >= 4 ? 'rgba(202, 138, 4, 0.24)' : 'rgba(180, 120, 72, 0.26)';
+    ctx.fillRect(rx, ry, 16 + rand() * 32, 3 + rand() * 5);
   }
 
   cachedPaintScrapeTex[v] = finalizeColorTexture(c);
@@ -1031,7 +1587,7 @@ function buildStressSeam(
 }
 
 export function getCrackedGlassTexture(variant = 0): THREE.CanvasTexture {
-  const v = ((Math.floor(variant) % 6) + 6) % 6;
+  const v = ((Math.floor(variant) % 8) + 8) % 8;
   if (cachedCrackTexVariants[v]) return cachedCrackTexVariants[v];
 
   const c = document.createElement('canvas');
@@ -1044,19 +1600,19 @@ export function getCrackedGlassTexture(variant = 0): THREE.CanvasTexture {
 
   // Subtle milky laminated PVB edge separation along frame-compression corner/edge (varies per variant)
   const cornerX = v % 2 === 0 ? 0 : 512;
-  const cornerY = v < 3 ? 256 : 0;
+  const cornerY = v < 4 ? 256 : 0;
   const edgeGrad = ctx.createLinearGradient(
     cornerX,
     cornerY,
-    cornerX === 0 ? 185 : 327,
-    cornerY === 256 ? 105 : 151
+    cornerX === 0 ? 195 : 317,
+    cornerY === 256 ? 95 : 161
   );
-  edgeGrad.addColorStop(0, 'rgba(226, 232, 240, 0.36)');
+  edgeGrad.addColorStop(0, 'rgba(226, 232, 240, 0.42)');
   edgeGrad.addColorStop(1, 'rgba(226, 232, 240, 0)');
   ctx.fillStyle = edgeGrad;
-  ctx.fillRect(cornerX === 0 ? 0 : 320, cornerY === 256 ? 105 : 0, 192, 151);
+  ctx.fillRect(cornerX === 0 ? 0 : 312, cornerY === 256 ? 95 : 0, 200, 161);
 
-  // Variant-specific asymmetric frame-compression crack topologies (NO circular rings!)
+  // Variant-specific asymmetric frame-compression crack topologies (NO repetitive circular rings!)
   const anchors: Array<[number, number]> = [
     [28, 256],
     [482, 256],
@@ -1064,44 +1620,44 @@ export function getCrackedGlassTexture(variant = 0): THREE.CanvasTexture {
     [36, 0],
     [468, 0],
     [0, 128],
+    [512, 118],
+    [296, 0],
   ];
   const [ax, ay] = anchors[v];
 
   const mainSeams: Array<Array<[number, number]>> = [];
-  for (let i = 0; i < 5; i++) {
-    const tx = i === 0 ? 220 + rand() * 140 : i === 1 ? 512 - ax * 0.5 : rand() * 512;
-    const ty = ay === 256 ? rand() * 150 : ay === 0 ? 110 + rand() * 146 : rand() * 256;
-    mainSeams.push(buildStressSeam(ax + (rand() - 0.5) * 44, ay, tx, ty, 6, 24, rand));
+  for (let i = 0; i < 6; i++) {
+    const tx = i === 0 ? 200 + rand() * 160 : i === 1 ? 512 - ax * 0.5 : rand() * 512;
+    const ty = ay === 256 ? rand() * 165 : ay === 0 ? 95 + rand() * 161 : rand() * 256;
+    mainSeams.push(buildStressSeam(ax + (rand() - 0.5) * 48, ay, tx, ty, 6, 26, rand));
   }
-  // Opposite frame stress fracture
-  const ox = ax < 256 ? 492 - rand() * 70 : 20 + rand() * 70;
+  const ox = ax < 256 ? 492 - rand() * 80 : 20 + rand() * 80;
   const oy = ay === 256 ? 256 : 0;
-  mainSeams.push(buildStressSeam(ox, oy, 256 + (rand() - 0.5) * 140, 128 + (rand() - 0.5) * 80, 5, 20, rand));
+  mainSeams.push(buildStressSeam(ox, oy, 256 + (rand() - 0.5) * 160, 128 + (rand() - 0.5) * 90, 5, 22, rand));
 
   mainSeams.forEach((seam) => {
-    drawJaggedCrackPolyline(ctx, seam, 2.25, 0.9);
-    // Sharp angular Y-branches propagating off stress seams
+    drawJaggedCrackPolyline(ctx, seam, 2.35, 0.92);
     const mid = seam[Math.floor(seam.length * 0.5)];
     if (mid) {
-      const bx = Math.max(0, Math.min(512, mid[0] + (rand() - 0.5) * 165));
-      const by = Math.max(0, Math.min(256, mid[1] + (rand() - 0.5) * 145));
-      drawJaggedCrackPolyline(ctx, buildStressSeam(mid[0], mid[1], bx, by, 4, 16, rand), 1.4, 0.78);
+      const bx = Math.max(0, Math.min(512, mid[0] + (rand() - 0.5) * 175));
+      const by = Math.max(0, Math.min(256, mid[1] + (rand() - 0.5) * 150));
+      drawJaggedCrackPolyline(ctx, buildStressSeam(mid[0], mid[1], bx, by, 4, 16, rand), 1.45, 0.8);
     }
     const qtr = seam[Math.floor(seam.length * 0.28)];
     if (qtr) {
-      const bx = Math.max(0, Math.min(512, qtr[0] + (rand() - 0.5) * 130));
-      const by = Math.max(0, Math.min(256, qtr[1] + (rand() - 0.5) * 120));
-      drawJaggedCrackPolyline(ctx, buildStressSeam(qtr[0], qtr[1], bx, by, 3, 14, rand), 1.25, 0.72);
+      const bx = Math.max(0, Math.min(512, qtr[0] + (rand() - 0.5) * 135));
+      const by = Math.max(0, Math.min(256, qtr[1] + (rand() - 0.5) * 125));
+      drawJaggedCrackPolyline(ctx, buildStressSeam(qtr[0], qtr[1], bx, by, 3, 14, rand), 1.25, 0.74);
     }
   });
 
-  // Fine crystalline micro-hash ticks along stressed lower/upper frame edge
-  ctx.strokeStyle = 'rgba(248, 250, 252, 0.65)';
-  ctx.lineWidth = 1.0;
-  for (let i = 0; i < 32; i++) {
+  // Fine crystalline micro-hash ticks along stressed frame edge
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.68)';
+  ctx.lineWidth = 1.05;
+  for (let i = 0; i < 36; i++) {
     const bx = ((i * 73 + v * 37) % 480) + 16;
-    const by = ay === 0 ? 6 + ((i * 41) % 102) : 148 + ((i * 41) % 102);
-    const ang = ((i % 5) - 2) * 0.42 + (i % 2 === 0 ? 0.5 : -0.65);
+    const by = ay === 0 ? 6 + ((i * 41) % 108) : 142 + ((i * 41) % 108);
+    const ang = ((i % 5) - 2) * 0.44 + (i % 2 === 0 ? 0.52 : -0.64);
     const len = 10 + (i % 4) * 6;
     ctx.beginPath();
     ctx.moveTo(bx, by);
@@ -1113,134 +1669,180 @@ export function getCrackedGlassTexture(variant = 0): THREE.CanvasTexture {
   return cachedCrackTexVariants[v];
 }
 
-// Shared jagged glass hole polygons (512x256 space) so alphaMap & shatter overlay match pixel-for-pixel
+function mirrorPolys(
+  polys: Array<Array<[number, number]>>,
+  flipX: boolean,
+  flipY: boolean
+): Array<Array<[number, number]>> {
+  if (!flipX && !flipY) return polys;
+  return polys.map((poly) =>
+    poly.map(([px, py]) => [flipX ? 512 - px : px, flipY ? 256 - py : py] as [number, number])
+  );
+}
+
+// Shared crash-shattered opening polygons (512x256 space) so alphaMap & shatter overlay match pixel-for-pixel.
+// Openings ALWAYS break cleanly out to the open window edges along irregular diagonal/stepped shear lines
+// so realistic glass chunks stay clinging to the side(s), corner(s), or bottom sill — NEVER circular stone-throw holes!
 export function getShatterHolePolygons(
   variant: number,
   stage: 'partial' | 'heavy'
 ): Array<Array<[number, number]>> {
+  const v16 = ((Math.floor(variant) % 16) + 16) % 16;
   if (stage === 'partial') {
-    // 8 distinct partial breaks (leaves ~35-60% glass clinging asymmetrically in corners/edges)
-    const v = ((Math.floor(variant) % 8) + 8) % 8;
-    switch (v) {
-      case 0: // Upper-right & center-right caved gap (driver/left half still clinging)
-        return [
+    const base = v16 % 8;
+    const flipX = v16 >= 8;
+    let polys: Array<Array<[number, number]>>;
+    switch (base) {
+      case 0: // Right ~48% sheared away on diagonal line; left ~52% + bottom wedge stay clinging
+        polys = [
           [
-            [248, 18], [336, 12], [434, 24], [492, 74], [478, 148],
-            [408, 178], [322, 166], [268, 124], [238, 72],
+            [244, 0], [512, 0], [512, 256], [318, 256],
+            [296, 198], [262, 146], [268, 92], [234, 42],
           ],
         ];
-      case 1: // Center-left opening (right side & corners remain clinging)
-        return [
+        break;
+      case 1: // Top-right ~52% diagonally broken out; left pillar + bottom-right slab cling
+        polys = [
           [
-            [42, 34], [138, 18], [228, 32], [268, 86], [246, 154],
-            [178, 198], [84, 186], [28, 134], [24, 78],
+            [148, 0], [512, 0], [512, 208], [412, 178],
+            [334, 148], [254, 108], [198, 66], [164, 34],
           ],
         ];
-      case 2: // Top-center wide jagged cutout (bottom cowl & side pillars retain jagged chunks)
-        return [
+        break;
+      case 2: // Upper ~55% caved cleanly along stepped horizontal break; lower ~45% & side corners cling
+        polys = [
           [
-            [116, 0], [396, 0], [432, 48], [386, 118], [302, 152],
-            [214, 144], [134, 112], [88, 52],
+            [44, 0], [474, 0], [462, 114], [386, 146],
+            [284, 128], [214, 162], [118, 138], [58, 96],
           ],
         ];
-      case 3: // Diagonal center blowout + small upper-left shard void
-        return [
+        break;
+      case 3: // Top-left + middle sheared out; solid right-side ~44% & bottom-right triangle cling
+        polys = [
           [
-            [168, 48], [274, 34], [358, 68], [378, 138], [334, 206],
-            [228, 218], [154, 174], [142, 108],
-          ],
-          [
-            [18, 18], [94, 14], [116, 62], [68, 96], [14, 72],
+            [0, 0], [342, 0], [308, 72], [278, 142],
+            [224, 198], [132, 232], [0, 214],
           ],
         ];
-      case 4: // Lower-right half missing (top-left & bottom-left glass intact/cracked)
-        return [
+        break;
+      case 4: // Lower-right ~50% gone to bottom/right edges; top header + left half cling
+        polys = [
           [
-            [216, 64], [328, 44], [452, 56], [512, 98], [512, 232],
-            [388, 242], [262, 224], [202, 156],
+            [228, 74], [336, 48], [446, 36], [512, 54],
+            [512, 256], [192, 256], [206, 168], [242, 116],
           ],
         ];
-      case 5: // Dual side-by-side voids leaving a central jagged pillar of glass
-        return [
+        break;
+      case 5: // Dual top-edge & bottom-corner cutouts leaving central diagonal glass bridge & left/right edges
+        polys = [
           [
-            [36, 26], [164, 20], [198, 78], [174, 164], [96, 188], [26, 136],
+            [86, 0], [388, 0], [344, 96], [238, 122], [134, 88],
           ],
           [
-            [298, 34], [436, 24], [486, 84], [468, 176], [362, 196], [284, 128],
-          ],
-        ];
-      case 6: // Center-bottom jagged blowout (top header & upper corners cling)
-        return [
-          [
-            [118, 76], [218, 54], [326, 62], [412, 106], [428, 194],
-            [344, 256], [164, 256], [96, 192], [92, 128],
+            [368, 164], [512, 142], [512, 256], [312, 256], [336, 204],
           ],
         ];
-      default: // Asymmetric left-bottom & mid opening (upper-right corner clings)
-        return [
+        break;
+      case 6: // Bottom-center & right-bottom broken out; top edge + deep left wing cling
+        polys = [
           [
-            [0, 56], [126, 42], [234, 78], [278, 148], [244, 236],
-            [112, 246], [0, 212],
+            [146, 118], [244, 84], [362, 102], [478, 68],
+            [512, 92], [512, 256], [114, 256], [132, 182],
           ],
         ];
+        break;
+      default: // Steep diagonal shear from top-center-left to bottom-right-mid; left & upper-right wedges cling
+        polys = [
+          [
+            [168, 0], [422, 0], [448, 86], [496, 174],
+            [474, 256], [248, 256], [228, 176], [184, 92],
+          ],
+        ];
+        break;
     }
+    return mirrorPolys(polys, flipX, false);
   }
 
-  // 'heavy': large irregular blowout leaving ~15-28% jagged perimeter teeth & corners clinging
-  const v = ((Math.floor(variant) % 6) + 6) % 6;
-  switch (v) {
-    case 0:
-      return [
+  // 'heavy': 68-82% broken out to open edges, leaving unmistakable irregular side/corner/sill glass slabs
+  // clinging firmly to the frame (no stone-throw center circles or radial teeth rings).
+  const base = v16 % 8;
+  const flipX = v16 >= 8 && v16 < 12;
+  const flipY = v16 >= 12;
+  let polys: Array<Array<[number, number]>>;
+  switch (base) {
+    case 0: // Left-side ~30% jagged diagonal glass panel clinging + small top-right corner sliver
+      polys = [
         [
-          [32, 16], [174, 24], [298, 12], [448, 22], [492, 82],
-          [476, 178], [438, 238], [308, 232], [186, 244], [52, 226],
-          [22, 146], [18, 72],
+          [176, 0], [446, 0], [412, 54], [472, 112], [512, 148],
+          [512, 256], [118, 256], [142, 184], [156, 108], [138, 48],
         ],
       ];
-    case 1:
-      return [
+      break;
+    case 1: // Both bottom-left & top-right corner slabs clinging diagonally to frame
+      polys = [
         [
-          [64, 14], [238, 10], [424, 18], [496, 64], [484, 168],
-          [416, 236], [254, 242], [116, 238], [32, 198], [24, 104],
+          [92, 0], [374, 0], [344, 72], [418, 134], [512, 168],
+          [512, 256], [198, 256], [164, 182], [94, 138], [0, 102], [0, 0],
         ],
       ];
-    case 2:
-      return [
+      break;
+    case 2: // Bottom-edge stepped glass sill (~28% height) + left upper corner triangle clinging
+      polys = [
         [
-          [18, 28], [146, 14], [344, 16], [472, 26], [498, 114],
-          [462, 212], [356, 244], [192, 236], [76, 242], [16, 172],
+          [96, 0], [512, 0], [512, 192], [408, 168], [306, 196],
+          [194, 164], [104, 194], [48, 132], [72, 54],
         ],
       ];
-    case 3:
-      return [
+      break;
+    case 3: // Right-side ~32% irregular glass wing clinging + lower-left corner wedge
+      polys = [
         [
-          [46, 12], [214, 18], [378, 10], [486, 36], [494, 142],
-          [454, 228], [316, 246], [148, 234], [38, 224], [16, 118],
+          [0, 0], [384, 0], [352, 84], [322, 162], [358, 256],
+          [116, 256], [88, 186], [28, 154], [0, 146],
         ],
       ];
-    case 4:
-      return [
+      break;
+    case 4: // Steep diagonal shear: thick left triangle + upper-left edge cling while right/bottom gone
+      polys = [
         [
-          [26, 22], [186, 12], [362, 16], [484, 48], [496, 156],
-          [432, 236], [268, 244], [104, 232], [28, 184], [18, 92],
+          [238, 0], [512, 0], [512, 256], [56, 256],
+          [98, 194], [142, 136], [192, 74],
         ],
       ];
-    default:
-      return [
+      break;
+    case 5: // Upper-right corner slab + lower-left side triangle clinging (two opposite side anchors)
+      polys = [
         [
-          [52, 16], [246, 12], [408, 20], [492, 72], [486, 182],
-          [396, 242], [224, 238], [84, 242], [22, 168], [26, 78],
+          [0, 0], [356, 0], [326, 68], [386, 128], [462, 184],
+          [512, 212], [512, 256], [134, 256], [108, 176], [52, 118], [0, 88],
         ],
       ];
+      break;
+    case 6: // Left ~22% vertical strip + bottom ~24% shelf clinging in an L-shape
+      polys = [
+        [
+          [114, 0], [512, 0], [512, 204], [396, 182], [282, 208],
+          [166, 186], [108, 146], [96, 72],
+        ],
+      ];
+      break;
+    default: // Wide middle/top blowout leaving stepped glass chunks clinging along BOTH sides
+      polys = [
+        [
+          [92, 0], [418, 0], [398, 76], [428, 152], [382, 232],
+          [294, 256], [186, 256], [126, 196], [88, 118], [112, 48],
+        ],
+      ];
+      break;
   }
+  return mirrorPolys(polys, flipX, flipY);
 }
 
 export function getShatteredGlassTexture(
   variant = 0,
   stage: 'partial' | 'heavy' = 'partial'
 ): THREE.CanvasTexture {
-  const vCount = stage === 'partial' ? 8 : 6;
-  const v = ((Math.floor(variant) % vCount) + vCount) % vCount;
+  const v = ((Math.floor(variant) % 16) + 16) % 16;
   const key = `${stage}_${v}`;
   if (cachedShatterTexVariants[key]) return cachedShatterTexVariants[key];
 
@@ -1252,15 +1854,19 @@ export function getShatteredGlassTexture(
 
   const rand = makeSeededRand(2900 + v * 211 + (stage === 'heavy' ? 5000 : 0));
 
-  // Asymmetric laminated PVB frosting along buckled frame edges & corners
+  // Subtle translucent tempered glass tint across clinging areas so broken panes read clearly against interior & sky
+  ctx.fillStyle = stage === 'heavy' ? 'rgba(186, 230, 253, 0.25)' : 'rgba(186, 230, 253, 0.21)';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Subtle milky laminated / crazed edge haze along frame corners
   const frostedPatches: Array<Array<[number, number]>> = [
-    [[0, 0], [190, 0], [148, 52], [104, 112], [58, 174], [0, 204]],
-    [[0, 146], [96, 178], [186, 214], [254, 256], [0, 256]],
-    [[512, 0], [310, 0], [354, 52], [412, 118], [468, 176], [512, 206]],
-    [[512, 160], [428, 194], [336, 224], [272, 256], [512, 256]],
+    [[0, 0], [190, 0], [140, 62], [82, 134], [0, 178]],
+    [[0, 168], [96, 194], [188, 226], [244, 256], [0, 256]],
+    [[512, 0], [320, 0], [368, 60], [434, 132], [512, 176]],
+    [[512, 164], [428, 194], [336, 224], [278, 256], [512, 256]],
   ];
   frostedPatches.forEach((poly, idx) => {
-    ctx.fillStyle = idx % 2 === 0 ? 'rgba(203, 213, 225, 0.36)' : 'rgba(226, 232, 240, 0.44)';
+    ctx.fillStyle = idx % 2 === 0 ? 'rgba(203, 213, 225, 0.34)' : 'rgba(226, 232, 240, 0.40)';
     ctx.beginPath();
     ctx.moveTo(poly[0][0], poly[0][1]);
     for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
@@ -1268,15 +1874,15 @@ export function getShatteredGlassTexture(
     ctx.fill();
   });
 
-  // Dense angular crash stress seams & faceted shard webbing across clinging glass
-  for (let i = 0; i < 12; i++) {
+  // Realistic tempered-glass angular stress seams & cross-webbing (no circular bullseyes)
+  for (let i = 0; i < 14; i++) {
     const fromTop = i % 2 === 0;
-    const sx = (i / 11) * 512;
+    const sx = (i / 13) * 512;
     const sy = fromTop ? 0 : 256;
-    const ex = Math.max(0, Math.min(512, sx + (rand() - 0.5) * 260));
+    const ex = Math.max(0, Math.min(512, sx + (rand() - 0.5) * 250));
     const ey = fromTop ? 120 + rand() * 136 : rand() * 136;
-    const seam = buildStressSeam(sx, sy, ex, ey, 5, 22, rand);
-    drawJaggedCrackPolyline(ctx, seam, 2.2, 0.9);
+    const seam = buildStressSeam(sx, sy, ex, ey, 5, 18, rand);
+    drawJaggedCrackPolyline(ctx, seam, 2.0, 0.88);
     const mid = seam[2];
     if (mid) {
       drawJaggedCrackPolyline(
@@ -1284,31 +1890,30 @@ export function getShatteredGlassTexture(
         buildStressSeam(
           mid[0],
           mid[1],
-          Math.max(0, Math.min(512, mid[0] + (rand() - 0.5) * 140)),
-          Math.max(0, Math.min(256, mid[1] + (rand() - 0.5) * 120)),
+          Math.max(0, Math.min(512, mid[0] + (rand() - 0.5) * 145)),
+          Math.max(0, Math.min(256, mid[1] + (rand() - 0.5) * 115)),
           3,
-          14,
+          12,
           rand
         ),
-        1.4,
-        0.78
+        1.3,
+        0.74
       );
     }
   }
-  for (let i = 0; i < 5; i++) {
-    const sy = 28 + i * 50 + (rand() - 0.5) * 16;
-    const ey = 28 + i * 50 + (rand() - 0.5) * 32;
-    drawJaggedCrackPolyline(ctx, buildStressSeam(0, sy, 512, ey, 7, 20, rand), 1.65, 0.84);
+  for (let i = 0; i < 6; i++) {
+    const sy = 18 + i * 44 + (rand() - 0.5) * 14;
+    const ey = 18 + i * 44 + (rand() - 0.5) * 28;
+    drawJaggedCrackPolyline(ctx, buildStressSeam(0, sy, 512, ey, 7, 16, rand), 1.55, 0.80);
   }
 
-  // Fine white crystalline crazing near perimeter glass
+  // Tempered glass diced/crystalline crazing lines across clinging sections
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-  ctx.lineWidth = 1.05;
+  ctx.lineWidth = 1.0;
   for (let i = 0; i < 64; i++) {
-    const alongEdge = i % 2 === 0;
-    const sx = alongEdge ? rand() * 496 + 8 : i % 4 === 1 ? rand() * 110 : 402 + rand() * 102;
-    const sy = alongEdge ? (i % 4 === 0 ? rand() * 68 : 188 + rand() * 64) : rand() * 244;
-    const ang = (rand() - 0.5) * 2.2;
+    const sx = rand() * 496 + 8;
+    const sy = rand() * 244 + 6;
+    const ang = (rand() - 0.5) * 2.4;
     const len = 10 + rand() * 24;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
@@ -1316,7 +1921,7 @@ export function getShatteredGlassTexture(
     ctx.stroke();
   }
 
-  // Punch clean jagged hole polygons so cabin interior is truly open behind the torn glass
+  // Punch clean shear-break opening polygons out to window edges
   const holes = getShatterHolePolygons(v, stage);
   ctx.save();
   ctx.globalCompositeOperation = 'destination-out';
@@ -1329,38 +1934,32 @@ export function getShatteredGlassTexture(
   });
   ctx.restore();
 
-  // Sharp icy-white jagged edge highlights & triangular jutting glass teeth clinging to the rim
+  // Crisp glass-thickness bevel + icy-white shear fracture rim (only on interior break edges, NO fake shark-teeth)
   holes.forEach((poly) => {
-    drawJaggedCrackPolyline(ctx, [...poly, poly[0]], 2.8, 0.96);
     for (let i = 0; i < poly.length; i++) {
       const a = poly[i];
       const b = poly[(i + 1) % poly.length];
-      const mx = (a[0] + b[0]) * 0.5;
-      const my = (a[1] + b[1]) * 0.5;
-      const nx = a[1] - b[1];
-      const ny = b[0] - a[0];
-      const nLen = Math.max(1, Math.hypot(nx, ny));
-      // Small translucent jagged shard tooth jutting slightly along the fractured edge
-      const toothLen = Math.min(18, nLen * 0.22);
-      const tx = mx + (nx / nLen) * toothLen * 0.65;
-      const ty = my + (ny / nLen) * toothLen * 0.65;
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.68)';
+      // Skip segments lying directly on outer window frame boundaries
+      const onOuterEdge =
+        (a[0] <= 1 && b[0] <= 1) ||
+        (a[0] >= 511 && b[0] >= 511) ||
+        (a[1] <= 1 && b[1] <= 1) ||
+        (a[1] >= 255 && b[1] >= 255);
+      if (onOuterEdge) continue;
+
+      const stepped = buildStressSeam(a[0], a[1], b[0], b[1], 4, 5, rand);
+
+      // Subtle dark glass edge thickness
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.42)';
+      ctx.lineWidth = 3.4;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(a[0] * 0.65 + b[0] * 0.35, a[1] * 0.65 + b[1] * 0.35);
-      ctx.lineTo(tx, ty);
-      ctx.lineTo(a[0] * 0.35 + b[0] * 0.65, a[1] * 0.35 + b[1] * 0.65);
-      ctx.closePath();
-      ctx.fill();
-      drawJaggedCrackPolyline(
-        ctx,
-        [
-          [a[0] * 0.65 + b[0] * 0.35, a[1] * 0.65 + b[1] * 0.35],
-          [tx, ty],
-          [a[0] * 0.35 + b[0] * 0.65, a[1] * 0.35 + b[1] * 0.65],
-        ],
-        1.4,
-        0.9
-      );
+      ctx.moveTo(stepped[0][0], stepped[0][1]);
+      for (let k = 1; k < stepped.length; k++) ctx.lineTo(stepped[k][0], stepped[k][1]);
+      ctx.stroke();
+
+      // Bright fractured glass highlight rim
+      drawJaggedCrackPolyline(ctx, stepped, 2.0, 0.94);
     }
   });
 
@@ -1379,35 +1978,61 @@ export function getGlassHoleAlphaMap(
   variant = 0,
   stage: 'partial' | 'heavy' = 'partial'
 ): THREE.CanvasTexture {
-  const vCount = stage === 'partial' ? 8 : 6;
-  const v = ((Math.floor(variant) % vCount) + vCount) % vCount;
+  const v = ((Math.floor(variant) % 16) + 16) % 16;
   const key = `${stage}_${v}`;
   if (cachedHoleAlphaVariants[key]) return cachedHoleAlphaVariants[key];
 
+  // 256x128 alpha cutout mask (4x faster upload than 512x256, identical crisp silhouette)
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
+  c.width = 256;
+  c.height = 128;
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillRect(0, 0, 256, 128);
 
   const holes = getShatterHolePolygons(v, stage);
   ctx.fillStyle = '#000000';
   holes.forEach((poly) => {
     ctx.beginPath();
-    ctx.moveTo(poly[0][0], poly[0][1]);
-    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+    ctx.moveTo(poly[0][0] * 0.5, poly[0][1] * 0.5);
+    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0] * 0.5, poly[i][1] * 0.5);
     ctx.closePath();
     ctx.fill();
   });
 
-  // AlphaMap is linear data (leave default NoColorSpace)
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.anisotropy = maxAnisotropy;
   cachedHoleAlphaVariants[key] = tex;
   return tex;
+}
+
+export function getSolidWhiteAlphaMap(): THREE.CanvasTexture {
+  if (cachedSolidWhiteAlphaTex) return cachedSolidWhiteAlphaTex;
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 4;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 4, 4);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  cachedSolidWhiteAlphaTex = tex;
+  return tex;
+}
+
+export function prewarmDamageTextures(): void {
+  getSolidWhiteAlphaMap();
+  for (let i = 0; i < 6; i++) getPaintScrapeTexture(i);
+  for (let i = 0; i < 8; i++) getCrackedGlassTexture(i);
+  for (let i = 0; i < 16; i++) {
+    getShatteredGlassTexture(i, 'partial');
+    getShatteredGlassTexture(i, 'heavy');
+    getGlassHoleAlphaMap(i, 'partial');
+    getGlassHoleAlphaMap(i, 'heavy');
+  }
 }
 
 export function createGaugeClusterTexture(
@@ -1817,9 +2442,9 @@ export function getBusSeatFabricTexture(variant: 'blue' | 'dd' | 'local'): THREE
   c.height = 256;
   const ctx = c.getContext('2d')!;
 
-  const base = variant === 'dd' ? '#8c1d24' : variant === 'local' ? '#14532d' : '#1e3a8a';
-  const accent = variant === 'dd' ? '#facc15' : variant === 'local' ? '#4ade80' : '#38bdf8';
-  const stripe = variant === 'dd' ? '#b91c1c' : variant === 'local' ? '#166534' : '#2563eb';
+  const base = variant === 'dd' ? '#8c1d24' : '#1e3a8a';
+  const accent = variant === 'dd' ? '#facc15' : variant === 'local' ? '#dc2626' : '#38bdf8';
+  const stripe = variant === 'dd' ? '#b91c1c' : variant === 'local' ? '#1d4ed8' : '#2563eb';
 
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, 256, 256);
@@ -2126,7 +2751,7 @@ export function getBusInteriorWallTexture(variant: 'blue' | 'dd' | 'local'): THR
   c.height = 128;
   const ctx = c.getContext('2d')!;
 
-  ctx.fillStyle = variant === 'dd' ? '#cfc7b8' : variant === 'local' ? '#aed9ba' : '#cbdcf5';
+  ctx.fillStyle = variant === 'dd' ? '#cfc7b8' : variant === 'local' ? '#dde7f7' : '#cbdcf5';
   ctx.fillRect(0, 0, 512, 128);
 
   // Riveted interior metal panel seams
@@ -2153,7 +2778,7 @@ export function getBusInteriorWallTexture(variant: 'blue' | 'dd' | 'local'): THR
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(
-    variant === 'local' ? 'ভাড়া: যশোর - চুড়ামনকাটি ২০৳' : 'যবিপ্রবি পরিবহন · শৃঙ্খলা বজায় রাখুন',
+    variant === 'local' ? 'গড়াই পরিবহন · খুলনা-কুষ্টিয়া-পাবনা' : 'যবিপ্রবি পরিবহন · শৃঙ্খলা বজায় রাখুন',
     256,
     46
   );
@@ -2175,9 +2800,9 @@ export function getBusCurtainTexture(variant: 'blue' | 'dd' | 'local'): THREE.Ca
   c.height = 128;
   const ctx = c.getContext('2d')!;
 
-  const mainCol = variant === 'dd' ? '#991b1b' : variant === 'local' ? '#166534' : '#1d4ed8';
-  const foldDark = variant === 'dd' ? '#5c0e13' : variant === 'local' ? '#0d3b1e' : '#1e3a8a';
-  const foldHi = variant === 'dd' ? '#dc2626' : variant === 'local' ? '#22c55e' : '#3b82f6';
+  const mainCol = variant === 'dd' ? '#991b1b' : variant === 'local' ? '#0b3b9c' : '#1d4ed8';
+  const foldDark = variant === 'dd' ? '#5c0e13' : variant === 'local' ? '#072b75' : '#1e3a8a';
+  const foldHi = variant === 'dd' ? '#dc2626' : variant === 'local' ? '#2563eb' : '#3b82f6';
 
   ctx.fillStyle = mainCol;
   ctx.fillRect(0, 0, 64, 128);

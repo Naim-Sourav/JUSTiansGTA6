@@ -38,6 +38,7 @@ const INITIAL_HUD: HudSnapshot = {
   hasDoor: false,
   gear: 0,
   rpm: 0,
+  camAdjusted: false,
 };
 
 const CAM_LABELS = ['🎥 মাঝে', '🎥 দূরে', '🚘 ককপিট'] as const;
@@ -190,6 +191,139 @@ function SteeringTouchPad({ onSteerChange }: SteeringTouchPadProps) {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+interface OnFootMoveZoneProps {
+  onMoveChange: (patch: Partial<AnalogControls>) => void;
+}
+
+function OnFootMoveZone({ onMoveChange }: OnFootMoveZoneProps) {
+  const zoneRef = useRef<HTMLDivElement | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+  const originRef = useRef<{ x: number; y: number } | null>(null);
+  const [stickUi, setStickUi] = useState<{
+    ox: number;
+    oy: number;
+    kx: number;
+    ky: number;
+    sprint: boolean;
+  } | null>(null);
+
+  const resetStick = useCallback(() => {
+    pointerIdRef.current = null;
+    originRef.current = null;
+    setStickUi(null);
+    onMoveChange({ footX: 0, footY: 0, footSprint: false });
+  }, [onMoveChange]);
+
+  const updateStick = useCallback(
+    (clientX: number, clientY: number) => {
+      const origin = originRef.current;
+      const el = zoneRef.current;
+      if (!origin || !el) return;
+      const rect = el.getBoundingClientRect();
+      const maxR = 56;
+      const dx = clientX - origin.x;
+      const dy = clientY - origin.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist < 5) {
+        setStickUi({
+          ox: origin.x - rect.left,
+          oy: origin.y - rect.top,
+          kx: 0,
+          ky: 0,
+          sprint: false,
+        });
+        onMoveChange({ footX: 0, footY: 0, footSprint: false });
+        return;
+      }
+
+      const clamped = Math.min(dist, maxR);
+      const kx = (dx / dist) * clamped;
+      const ky = (dy / dist) * clamped;
+      const sprint = -dy > maxR * 1.38;
+
+      setStickUi({
+        ox: origin.x - rect.left,
+        oy: origin.y - rect.top,
+        kx,
+        ky,
+        sprint,
+      });
+      onMoveChange({
+        footX: kx / maxR,
+        footY: -ky / maxR,
+        footSprint: sprint,
+      });
+    },
+    [onMoveChange]
+  );
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerId !== pointerIdRef.current) return;
+      updateStick(e.clientX, e.clientY);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== pointerIdRef.current) return;
+      resetStick();
+    };
+    const onBlur = () => {
+      if (pointerIdRef.current !== null) resetStick();
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onUp, { passive: true });
+    window.addEventListener('pointercancel', onUp, { passive: true });
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('blur', onBlur);
+      onMoveChange({ footX: 0, footY: 0, footSprint: false });
+    };
+  }, [onMoveChange, resetStick, updateStick]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (pointerIdRef.current !== null) return;
+    pointerIdRef.current = e.pointerId;
+    originRef.current = { x: e.clientX, y: e.clientY };
+    updateStick(e.clientX, e.clientY);
+  };
+
+  return (
+    <div
+      ref={zoneRef}
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={handlePointerDown}
+      aria-label="হাঁটার ড্র্যাগ এলাকা"
+      className="pointer-events-auto absolute inset-y-0 left-0 w-1/2 touch-none select-none z-10"
+    >
+      {stickUi && (
+        <div
+          className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-[72px] h-[72px] rounded-full border transition-colors duration-75 ${
+            stickUi.sprint
+              ? 'border-[#e2c275]/70 bg-[#e2c275]/10'
+              : 'border-white/25 bg-white/[0.04]'
+          }`}
+          style={{ left: stickUi.ox, top: stickUi.oy }}
+        >
+          <div
+            className={`absolute left-1/2 top-1/2 w-6 h-6 -ml-3 -mt-3 rounded-full border ${
+              stickUi.sprint
+                ? 'bg-[#e2c275]/75 border-[#fef3c7]/90'
+                : 'bg-white/45 border-white/75'
+            }`}
+            style={{ transform: `translate(${stickUi.kx}px, ${stickUi.ky}px)` }}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -1087,10 +1221,10 @@ export default function App() {
             </div>
           )}
 
-          {/* ON-SCREEN COMPACT TRANSLUCENT RACING CONTROLS */}
-          {hud.mode === 'PLAYING' && (
+          {/* ON-SCREEN CONTROLS: ARK-MOBILE DUAL DRAG ON FOOT / RACING PEDALS IN VEHICLE */}
+          {hud.mode === 'PLAYING' && hud.inVehicle && (
             <>
-              {/* Bottom-Left: Minimal Horn (+ contextual Board button when near vehicle) & Steering TouchPad */}
+              {/* Bottom-Left: Minimal Horn & Look Back & Steering TouchPad */}
               <div className="pointer-events-auto absolute bottom-2 left-2 sm:bottom-3 sm:left-3 flex flex-col items-start gap-1.5 z-10">
                 <div className="flex items-center gap-1.5">
                   <button
@@ -1119,19 +1253,39 @@ export default function App() {
                     <span>হর্ন</span>
                   </button>
 
-                  {!hud.inVehicle && hud.nearbyVehicleName && (
+                  <button
+                    type="button"
+                    onContextMenu={(e) => e.preventDefault()}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      engineRef.current?.setLookBack(true);
+                    }}
+                    onPointerUp={(e) => {
+                      e.stopPropagation();
+                      engineRef.current?.setLookBack(false);
+                    }}
+                    onPointerCancel={() => engineRef.current?.setLookBack(false)}
+                    onPointerLeave={() => engineRef.current?.setLookBack(false)}
+                    title="পেছনে দেখুন (B চেপে রাখুন)"
+                    className="h-[28px] px-2 rounded-lg border border-white/15 bg-[#0b0e14]/42 opacity-75 active:opacity-100 active:translate-y-[1px] text-[#e2e6ef] font-medium text-[0.68rem] flex items-center gap-1 cursor-pointer touch-none"
+                  >
+                    <span>পেছনে</span>
+                  </button>
+
+                  {hud.camAdjusted && (
                     <button
                       type="button"
                       onContextMenu={(e) => e.preventDefault()}
                       onPointerDown={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        engineRef.current?.toggleEnterExitVehicle();
+                        engineRef.current?.resetCameraView();
                       }}
-                      title="গাড়িতে উঠুন (F)"
-                      className="h-[28px] px-2 rounded-lg border border-[#e2c275]/80 bg-[#252a36]/80 text-[#faf5e6] font-semibold text-[0.68rem] flex items-center gap-1 cursor-pointer touch-none"
+                      title="ক্যামেরা সোজা করুন (R / ডাবল ট্যাপ)"
+                      className="h-[28px] px-2 rounded-lg border border-[#e2c275]/65 bg-[#252a36]/75 opacity-90 active:opacity-100 active:translate-y-[1px] text-[#faf5e6] font-medium text-[0.68rem] flex items-center gap-1 cursor-pointer touch-none"
                     >
-                      <span>উঠুন</span>
+                      <span>সিধা</span>
                     </button>
                   )}
                 </div>
@@ -1148,6 +1302,68 @@ export default function App() {
                   gear={hud.gear}
                   rpm={hud.rpm}
                 />
+              </div>
+            </>
+          )}
+
+          {hud.mode === 'PLAYING' && !hud.inVehicle && (
+            <>
+              {/* Left Half: Button-free full-height Ark-Mobile virtual drag-to-walk/sprint zone */}
+              <OnFootMoveZone onMoveChange={handleAnalogControl} />
+
+              {/* Bottom-Right: Compact contextual actions (Board nearest vehicle & quick camera glance) */}
+              <div className="pointer-events-auto absolute bottom-3 right-3 flex items-center gap-1.5 z-20">
+                <button
+                  type="button"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    engineRef.current?.setLookBack(true);
+                  }}
+                  onPointerUp={(e) => {
+                    e.stopPropagation();
+                    engineRef.current?.setLookBack(false);
+                  }}
+                  onPointerCancel={() => engineRef.current?.setLookBack(false)}
+                  onPointerLeave={() => engineRef.current?.setLookBack(false)}
+                  title="পেছনে দেখুন (B চেপে রাখুন)"
+                  className="h-[32px] px-2.5 rounded-lg border border-white/15 bg-[#0b0e14]/45 opacity-80 active:opacity-100 active:translate-y-[1px] text-[#e2e6ef] font-medium text-[0.72rem] flex items-center gap-1 cursor-pointer touch-none"
+                >
+                  <span>পেছনে</span>
+                </button>
+
+                {hud.camAdjusted && (
+                  <button
+                    type="button"
+                    onContextMenu={(e) => e.preventDefault()}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      engineRef.current?.resetCameraView();
+                    }}
+                    title="ক্যামেরা সোজা করুন (R / ডাবল ট্যাপ)"
+                    className="h-[32px] px-2.5 rounded-lg border border-[#e2c275]/65 bg-[#252a36]/75 opacity-90 active:opacity-100 active:translate-y-[1px] text-[#faf5e6] font-medium text-[0.72rem] flex items-center gap-1 cursor-pointer touch-none"
+                  >
+                    <span>সিধা</span>
+                  </button>
+                )}
+
+                {hud.nearbyVehicleName && (
+                  <button
+                    type="button"
+                    onContextMenu={(e) => e.preventDefault()}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      engineRef.current?.toggleEnterExitVehicle();
+                    }}
+                    title="গাড়িতে উঠুন (F)"
+                    className="h-[32px] px-3 rounded-lg border border-[#e2c275]/80 bg-[#252a36]/85 text-[#faf5e6] font-semibold text-[0.75rem] flex items-center gap-1 cursor-pointer touch-none"
+                  >
+                    <span>উঠুন</span>
+                  </button>
+                )}
               </div>
             </>
           )}

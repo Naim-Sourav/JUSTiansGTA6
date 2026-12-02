@@ -40,6 +40,9 @@ import {
 import {
   createBrickFootpathTexture,
   createPatchedAsphaltTexture,
+  getPaintScrapeTexture,
+  getSolidWhiteAlphaMap,
+  prewarmDamageTextures,
   setTextureAnisotropy,
 } from './textures';
 import type {
@@ -352,6 +355,8 @@ export interface BaperRastaEngine {
   toggleEnterExitVehicle: () => void;
   triggerSoundBomb: () => void;
   cycleCameraMode: () => void;
+  resetCameraView: () => void;
+  setLookBack: (active: boolean) => void;
   cycleTimeWeather: () => void;
   toggleSound: () => void;
   setKeyControl: (key: KeyControlName, pressed: boolean) => void;
@@ -412,6 +417,8 @@ export function createBaperRastaEngine(
     rollVel: 0,
     heave: 0,
     heaveVel: 0,
+    yawVel: 0,
+    wallScrapeCooldown: 0,
     wasOnFootpath: false,
     exhaustTimer: 0,
     tireSlipTimer: 0,
@@ -446,6 +453,12 @@ export function createBaperRastaEngine(
     camMode: 0,
     fpHeadYaw: 0,
     fpHeadSway: 0,
+    fpImpactX: 0,
+    fpImpactY: 0,
+    fpImpactZ: 0,
+    fpImpactVelX: 0,
+    fpImpactVelY: 0,
+    fpImpactVelZ: 0,
     orbitDragging: false,
     orbitPointerId: null as number | null,
     orbitYaw: 0,
@@ -456,9 +469,12 @@ export function createBaperRastaEngine(
     smoothCamZoom: 1,
     fpZoom: 1,
     smoothFpZoom: 1,
+    lookBackHeld: false,
+    smoothLookBackYaw: 0,
     lastCamInputTime: 0,
     lastMouseX: 0,
     lastMouseY: 0,
+    dragTotalDist: 0,
     gameOverReason: null as 'bus' | 'battery' | 'crowd' | null,
     seatOffset: savedSeat,
     activeSeatIndex: 0,
@@ -483,6 +499,9 @@ export function createBaperRastaEngine(
       gas: 0,
       brake: 0,
       boost: false,
+      footX: 0,
+      footY: 0,
+      footSprint: false,
     },
   };
 
@@ -526,13 +545,25 @@ export function createBaperRastaEngine(
 
   let roadAsphaltTex: THREE.CanvasTexture | null = null;
   let brickFootpathTex: THREE.CanvasTexture | null = null;
+  let brickFootpathTexR: THREE.CanvasTexture | null = null;
   let roadMeshMat: THREE.MeshLambertMaterial | null = null;
   const streetLampMats: THREE.MeshBasicMaterial[] = [];
+  let lastLampHex = -1;
   const streetPoles: THREE.Group[] = [];
   const footpathWalkers: THREE.Group[] = [];
   const roadsideBuildings: THREE.Group[] = [];
   const roadsideTrees: THREE.Group[] = [];
   let justCampusGroup: THREE.Group | null = null;
+
+  const SHOULDER_Y = -0.10;
+  function getSurfaceY(x: number): number {
+    if (Math.abs(x) <= ROAD_HALF_W) return 0;
+    if (x > ROAD_HALF_W + 3.8 && justCampusGroup) {
+      const relZ = justCampusGroup.position.z;
+      if (relZ > -140 && relZ < 110) return 0.19;
+    }
+    return SHOULDER_Y;
+  }
 
   let playerGroup: THREE.Group;
   let playerDriverGroup: THREE.Group;
@@ -542,7 +573,7 @@ export function createBaperRastaEngine(
   let playerAvatar: THREE.Group;
   let avatarLimbs: AvatarLimbs;
 
-  const RAIN_COUNT = 380;
+  const RAIN_COUNT = 200;
   const RAIN_BOX_W = 54;
   const RAIN_BOX_H = 22;
   const RAIN_BOX_D = 68;
@@ -592,7 +623,7 @@ export function createBaperRastaEngine(
       new THREE.MeshLambertMaterial({ color: 0x596b43 })
     );
     ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.05;
+    ground.position.y = -0.22;
     scene.add(ground);
 
     roadAsphaltTex = createPatchedAsphaltTexture();
@@ -602,16 +633,29 @@ export function createBaperRastaEngine(
     roadMesh.position.y = 0.01;
     scene.add(roadMesh);
 
-    brickFootpathTex = createBrickFootpathTexture();
-    const footpathMat = new THREE.MeshLambertMaterial({ map: brickFootpathTex });
-    [-1, 1].forEach((side) => {
-      const fp = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.24, 420), footpathMat);
-      fp.position.set(side * (ROAD_HALF_W + 2.6), 0.12, 0);
+    // Compacted dark asphalt/gravel roadbed edge lip dropping cleanly down to the lower sandy shoulder
+    const roadBed = new THREE.Mesh(
+      new THREE.BoxGeometry(ROAD_HALF_W * 2 - 0.04, 0.16, 420),
+      new THREE.MeshLambertMaterial({ color: 0x56544e })
+    );
+    roadBed.position.y = -0.075;
+    scene.add(roadBed);
+
+    brickFootpathTex = createBrickFootpathTexture(0);
+    brickFootpathTexR = createBrickFootpathTexture(1);
+    const footpathMatL = new THREE.MeshLambertMaterial({ map: brickFootpathTex });
+    const footpathMatR = new THREE.MeshLambertMaterial({ map: brickFootpathTexR });
+    ([-1, 1] as const).forEach((side) => {
+      const fp = new THREE.Mesh(
+        new THREE.BoxGeometry(5.8, 0.12, 420),
+        side === -1 ? footpathMatL : footpathMatR
+      );
+      fp.position.set(side * (ROAD_HALF_W + 2.9), SHOULDER_Y - 0.06, 0);
       scene.add(fp);
     });
 
-    // Shadhinota Shorok has no center dashed lines and no raised curb blocks along the asphalt edges;
-    // faded white edge stripes are painted directly onto roadAsphaltTex so the road meets dusty shoulders flush.
+    // Shadhinota Shorok sandy shoulders sit slightly lower than the paved asphalt crown;
+    // faded white edge stripes are painted directly onto roadAsphaltTex along the road edge.
 
     // Bangladeshi concrete electric poles with poster wraps, telecom coils & sagging catenary wires
     for (let i = 0; i < 12; i++) {
@@ -623,7 +667,7 @@ export function createBaperRastaEngine(
           i % 3 === 0,
           20
         );
-        pGrp.position.set(side * (ROAD_HALF_W + 1.35), 0.24, z);
+        pGrp.position.set(side * (ROAD_HALF_W + 1.35), SHOULDER_Y, z);
         pGrp.userData.side = side;
         scene.add(pGrp);
         streetPoles.push(pGrp);
@@ -637,7 +681,7 @@ export function createBaperRastaEngine(
       const side = i % 2 === 0 ? -1 : 1;
       const col = SHIRT_COLS[i % SHIRT_COLS.length];
       const wGrp = buildPedestrianMesh(col, false);
-      wGrp.position.set(side * (ROAD_HALF_W + 2.2 + (i % 3) * 0.45), 0.24, z);
+      wGrp.position.set(side * (ROAD_HALF_W + 2.2 + (i % 3) * 0.45), SHOULDER_Y, z);
       wGrp.userData.shirtColor = col;
       wGrp.userData.walkSpeed = 1.2 + (i % 3) * 0.35;
       wGrp.userData.walkDir = i % 2 === 0 ? -1 : 1;
@@ -651,7 +695,7 @@ export function createBaperRastaEngine(
       const z = -208 + i * 17;
       ([-1, 1] as const).forEach((side, sIdx) => {
         const bGrp = buildRoadsideBuildingMesh(i + sIdx * 2, side);
-        bGrp.position.set(side * (ROAD_HALF_W + 8.2), 0.24, z);
+        bGrp.position.set(side * (ROAD_HALF_W + 8.2), SHOULDER_Y, z);
         bGrp.userData.side = side;
         scene.add(bGrp);
         roadsideBuildings.push(bGrp);
@@ -665,7 +709,7 @@ export function createBaperRastaEngine(
       ([-1, 1] as const).forEach((side, sIdx) => {
         const variant = treeVariants[(i + sIdx) % treeVariants.length];
         const tMesh = buildBangladeshiTreeMesh(variant, 0.95 + ((i + sIdx) % 3) * 0.1);
-        tMesh.position.set(side * (ROAD_HALF_W + 4.4), 0.24, z + (side === 1 ? 6 : 0));
+        tMesh.position.set(side * (ROAD_HALF_W + 4.4), SHOULDER_Y, z + (side === 1 ? 6 : 0));
         tMesh.userData.side = side;
         scene.add(tMesh);
         roadsideTrees.push(tMesh);
@@ -720,14 +764,16 @@ export function createBaperRastaEngine(
       smokeTimer: 0,
       passengerCount: 0,
     };
+    playerGroup.userData.vehicleMaterialKey = 'rickshaw';
     drivableVehicles.push(tesla);
 
     // 2. JUST Blue Viking Bus ("টগর") parked inside JUST Main Gate
     const blueBusMesh = buildJustBlueBus('টগর');
+    blueBusMesh.userData.vehicleMaterialKey = 'bus_blue';
     const blueX = ROAD_HALF_W + 20.5;
     const blueZ = -36.5;
     const blueHeading = Math.PI * 0.46;
-    blueBusMesh.position.set(blueX, 0.24, blueZ);
+    blueBusMesh.position.set(blueX, 0.19, blueZ);
     blueBusMesh.rotation.y = blueHeading;
     scene.add(blueBusMesh);
 
@@ -770,10 +816,11 @@ export function createBaperRastaEngine(
 
     // 3. JUST Red BRTC Double-Decker Bus ("সূর্যমুখী") parked near Cafeteria
     const ddBusMesh = buildJustDoubleDeckerBus('সূর্যমুখী');
+    ddBusMesh.userData.vehicleMaterialKey = 'bus_dd';
     const ddX = ROAD_HALF_W + 33.5;
     const ddZ = -27.5;
     const ddHeading = -Math.PI * 0.48;
-    ddBusMesh.position.set(ddX, 0.24, ddZ);
+    ddBusMesh.position.set(ddX, 0.19, ddZ);
     ddBusMesh.rotation.y = ddHeading;
     scene.add(ddBusMesh);
 
@@ -852,11 +899,13 @@ export function createBaperRastaEngine(
       y: Math.random() * RAIN_BOX_H,
       z: (Math.random() - 0.5) * RAIN_BOX_D - 14,
       speed: 28 + Math.random() * 14,
-      len: 1.15 + Math.random() * 0.85,
+      len: 1.3 + Math.random() * 0.9,
     });
   }
   rainGeo = new THREE.BufferGeometry();
-  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+  const rainPosAttr = new THREE.BufferAttribute(rainPositions, 3);
+  rainPosAttr.setUsage(THREE.DynamicDrawUsage);
+  rainGeo.setAttribute('position', rainPosAttr);
   rainMat = new THREE.LineBasicMaterial({
     color: 0xcbe3ff,
     transparent: true,
@@ -871,21 +920,84 @@ export function createBaperRastaEngine(
   const cockpitManager = new CockpitManager(scene);
 
   createDrivableVehicles();
+  prewarmDamageTextures();
 
   if (!isSoftwareGl) {
+    // Compile alphaMap + decal shader permutations upfront so first crash never stalls WebGL
+    const prewarmGeo = new THREE.PlaneGeometry(0.1, 0.1);
+    const prewarmAlpha = getSolidWhiteAlphaMap();
+    const prewarmLambMat = new THREE.MeshLambertMaterial({
+      color: 0xffffff,
+      transparent: true,
+      alphaMap: prewarmAlpha,
+      side: THREE.DoubleSide,
+    });
+    const prewarmPhongMat = new THREE.MeshPhongMaterial({
+      color: 0xffffff,
+      transparent: true,
+      alphaMap: prewarmAlpha,
+      side: THREE.DoubleSide,
+    });
+    const prewarmScrapeMat = new THREE.MeshBasicMaterial({
+      map: getPaintScrapeTexture(0),
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const prewarmGrp = new THREE.Group();
+    prewarmGrp.position.set(0, -120, 0);
+    prewarmGrp.add(
+      new THREE.Mesh(prewarmGeo, prewarmLambMat),
+      new THREE.Mesh(prewarmGeo, prewarmPhongMat),
+      new THREE.Mesh(prewarmGeo, prewarmScrapeMat)
+    );
+    scene.add(prewarmGrp);
+
     cockpitManager.setPrewarmVisible(true);
     renderer.compile(scene, camera);
     cockpitManager.setPrewarmVisible(false);
+
+    scene.remove(prewarmGrp);
+    prewarmGeo.dispose();
+    prewarmLambMat.dispose();
+    prewarmPhongMat.dispose();
+    prewarmScrapeMat.dispose();
   }
 
   // -------------------------------------------------------------------------
   // PARTICLES: DEBRIS, EXHAUST SMOKE, SPARKS & SCATTERED SHATTERED GLASS
   // -------------------------------------------------------------------------
+  const sharedDebrisGeo = new THREE.BoxGeometry(1, 1, 1);
+  const sharedDebrisMats = new Map<number, THREE.MeshLambertMaterial>();
+  const sharedShardGeo = new THREE.PlaneGeometry(1, 1);
+  const sharedShardMats = [0xcffafe, 0xe0f2fe, 0xbae6fd, 0xf0f9ff].map(
+    (c) =>
+      new THREE.MeshBasicMaterial({
+        color: c,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+      })
+  );
+  const sharedSparkGeo = new THREE.BoxGeometry(0.08, 0.08, 0.24);
+  const sharedSparkMats = [0xfef08a, 0xf97316, 0xfbbf24, 0xffffff].map(
+    (c) => new THREE.MeshBasicMaterial({ color: c })
+  );
+
   function spawnDebris(x: number, y: number, z: number, color: number): void {
-    const mat = new THREE.MeshLambertMaterial({ color });
-    for (let i = 0; i < 8; i++) {
+    if (debrisParticles.length >= 160) return;
+    let mat = sharedDebrisMats.get(color);
+    if (!mat) {
+      mat = new THREE.MeshLambertMaterial({ color });
+      sharedDebrisMats.set(color, mat);
+    }
+    for (let i = 0; i < 6; i++) {
+      if (debrisParticles.length >= 160) break;
       const sz = 0.14 + Math.random() * 0.22;
-      const m = new THREE.Mesh(new THREE.BoxGeometry(sz, sz, sz), mat);
+      const m = new THREE.Mesh(sharedDebrisGeo, mat);
+      m.scale.setScalar(sz);
+      m.userData.sharedGeo = true;
+      m.userData.sharedMat = true;
       m.position.set(x, y, z);
       scene.add(m);
       debrisParticles.push({
@@ -902,18 +1014,16 @@ export function createBaperRastaEngine(
     }
   }
 
-  function spawnGlassShards(x: number, y: number, z: number, count = 16): void {
-    const glassCols = [0xcffafe, 0xe0f2fe, 0xbae6fd, 0xf0f9ff];
-    for (let i = 0; i < count; i++) {
+  function spawnGlassShards(x: number, y: number, z: number, count = 12): void {
+    if (debrisParticles.length >= 160) return;
+    const maxSpawn = Math.min(count, 160 - debrisParticles.length);
+    for (let i = 0; i < maxSpawn; i++) {
       const w = 0.11 + Math.random() * 0.16;
       const h = 0.08 + Math.random() * 0.14;
-      const mat = new THREE.MeshBasicMaterial({
-        color: glassCols[i % glassCols.length],
-        transparent: true,
-        opacity: 0.88,
-        side: THREE.DoubleSide,
-      });
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      const m = new THREE.Mesh(sharedShardGeo, sharedShardMats[i % sharedShardMats.length]);
+      m.scale.set(w, h, 1);
+      m.userData.sharedGeo = true;
+      m.userData.sharedMat = true;
       m.position.set(x + (Math.random() - 0.5) * 0.9, y + Math.random() * 0.4, z + (Math.random() - 0.5) * 0.9);
       m.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
       scene.add(m);
@@ -925,8 +1035,8 @@ export function createBaperRastaEngine(
         rotX: (Math.random() - 0.5) * 14,
         rotY: (Math.random() - 0.5) * 14,
         rotZ: (Math.random() - 0.5) * 14,
-        life: 7.5 + Math.random() * 2.5,
-        maxLife: 10.0,
+        life: 6.5 + Math.random() * 2.0,
+        maxLife: 8.5,
         isGlass: true,
         settled: false,
       });
@@ -934,6 +1044,49 @@ export function createBaperRastaEngine(
   }
 
   const sharedSmokeGeo = new THREE.DodecahedronGeometry(1, 0);
+
+  interface SmokeSlot {
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    vx: number;
+    vy: number;
+    vz: number;
+    rotX: number;
+    rotY: number;
+    rotZ: number;
+    life: number;
+    maxLife: number;
+    expand: number;
+    startOpacity: number;
+  }
+  const SMOKE_POOL_SIZE = 72;
+  const smokePool: SmokeSlot[] = [];
+  let smokeCursor = 0;
+  for (let i = 0; i < SMOKE_POOL_SIZE; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xe2e8f0,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(sharedSmokeGeo, mat);
+    mesh.visible = false;
+    scene.add(mesh);
+    smokePool.push({
+      mesh,
+      mat,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      rotX: 0,
+      rotY: 0,
+      rotZ: 0,
+      life: 0,
+      maxLife: 0.9,
+      expand: 1.8,
+      startOpacity: 0.5,
+    });
+  }
 
   interface SkidSlot {
     mesh: THREE.Mesh;
@@ -994,25 +1147,24 @@ export function createBaperRastaEngine(
   }
 
   function spawnExhaustOrDust(x: number, y: number, z: number, color: number, size = 0.28): void {
-    const m = new THREE.Mesh(
-      sharedSmokeGeo,
-      new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.55 })
-    );
-    m.scale.setScalar(size);
-    m.position.set(x, y, z);
-    scene.add(m);
-    debrisParticles.push({
-      mesh: m,
-      vx: (Math.random() - 0.5) * 1.4,
-      vy: 1.4 + Math.random() * 1.3,
-      vz: (Math.random() - 0.5) * 1.4,
-      rotX: 0,
-      rotY: 0,
-      rotZ: 0,
-      life: 0.55 + Math.random() * 0.35,
-      maxLife: 0.9,
-      isSmoke: true,
-    });
+    const slot = smokePool[smokeCursor];
+    smokeCursor = (smokeCursor + 1) % SMOKE_POOL_SIZE;
+    slot.mat.color.setHex(color);
+    slot.startOpacity = 0.5;
+    slot.mat.opacity = 0.5;
+    slot.mesh.scale.setScalar(size);
+    slot.mesh.position.set(x, y, z);
+    slot.mesh.rotation.set(0, 0, 0);
+    slot.vx = (Math.random() - 0.5) * 1.4;
+    slot.vy = 1.4 + Math.random() * 1.3;
+    slot.vz = (Math.random() - 0.5) * 1.4;
+    slot.rotX = 0;
+    slot.rotY = 0;
+    slot.rotZ = 0;
+    slot.life = 0.52 + Math.random() * 0.32;
+    slot.maxLife = 0.85;
+    slot.expand = 1.8;
+    slot.mesh.visible = true;
   }
 
   function spawnTireSmoke(
@@ -1027,38 +1179,33 @@ export function createBaperRastaEngine(
     opacity: number,
     life: number
   ): void {
-    if (debrisParticles.length >= 160) return;
-    const m = new THREE.Mesh(
-      sharedSmokeGeo,
-      new THREE.MeshLambertMaterial({ color, transparent: true, opacity })
-    );
-    m.scale.setScalar(size);
-    m.position.set(x, y, z);
-    m.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
-    scene.add(m);
-    debrisParticles.push({
-      mesh: m,
-      vx,
-      vy,
-      vz,
-      rotX: (Math.random() - 0.5) * 3.5,
-      rotY: (Math.random() - 0.5) * 3.5,
-      rotZ: (Math.random() - 0.5) * 3.5,
-      life,
-      maxLife: life,
-      isSmoke: true,
-      smokeExpand: 2.5,
-      smokeStartOpacity: opacity,
-    });
+    const slot = smokePool[smokeCursor];
+    smokeCursor = (smokeCursor + 1) % SMOKE_POOL_SIZE;
+    slot.mat.color.setHex(color);
+    slot.startOpacity = opacity;
+    slot.mat.opacity = opacity;
+    slot.mesh.scale.setScalar(size);
+    slot.mesh.position.set(x, y, z);
+    slot.mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+    slot.vx = vx;
+    slot.vy = vy;
+    slot.vz = vz;
+    slot.rotX = (Math.random() - 0.5) * 3.5;
+    slot.rotY = (Math.random() - 0.5) * 3.5;
+    slot.rotZ = (Math.random() - 0.5) * 3.5;
+    slot.life = life;
+    slot.maxLife = life;
+    slot.expand = 2.4;
+    slot.mesh.visible = true;
   }
 
-  function spawnSparks(x: number, y: number, z: number, count = 12): void {
-    const sparkCols = [0xfef08a, 0xf97316, 0xfbbf24, 0xffffff];
-    for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08, 0.08, 0.24),
-        new THREE.MeshBasicMaterial({ color: sparkCols[i % sparkCols.length] })
-      );
+  function spawnSparks(x: number, y: number, z: number, count = 10): void {
+    if (debrisParticles.length >= 160) return;
+    const maxSpawn = Math.min(count, 160 - debrisParticles.length);
+    for (let i = 0; i < maxSpawn; i++) {
+      const m = new THREE.Mesh(sharedSparkGeo, sharedSparkMats[i % sharedSparkMats.length]);
+      m.userData.sharedGeo = true;
+      m.userData.sharedMat = true;
       m.position.set(x, y, z);
       scene.add(m);
       debrisParticles.push({
@@ -1097,13 +1244,14 @@ export function createBaperRastaEngine(
     }
 
     if (res.glassBreakPoints.length > 0) {
-      for (let i = 0; i < res.glassBreakPoints.length; i++) {
+      const burstLimit = Math.min(3, res.glassBreakPoints.length);
+      for (let i = 0; i < burstLimit; i++) {
         const gp = res.glassBreakPoints[i];
         const gx = vx + gp.x * c + gp.z * s;
         const gy = vy + gp.y;
         const gz = vz - gp.x * s + gp.z * c;
         if (isPlayerInvolved || Math.abs(gz) < 44) {
-          spawnGlassShards(gx, gy, gz, 9);
+          spawnGlassShards(gx, gy, gz, 4);
         }
       }
       if (isPlayerInvolved || Math.abs(vz) < 42) {
@@ -1143,7 +1291,7 @@ export function createBaperRastaEngine(
     const px = side * (ROAD_HALF_W + 0.55);
 
     const mesh = buildPedestrianMesh(SHIRT_COLS[Math.floor(Math.random() * SHIRT_COLS.length)], false);
-    mesh.position.set(px, 0.24, pz);
+    mesh.position.set(px, getSurfaceY(px), pz);
     mesh.rotation.y = side === 1 ? Math.PI / 2 : -Math.PI / 2;
     scene.add(mesh);
 
@@ -1265,6 +1413,12 @@ export function createBaperRastaEngine(
       for (const p of sigL) p.visible = showLeft;
       for (const p of sigR) p.visible = showRight;
     }
+  }
+
+  function getTrafficMaterialKey(e: TrafficEntity): string {
+    if (e.isVip) return 'vip_car';
+    if (e.type === 'bus') return e.mass > 5.5 ? 'bus_dd' : 'bus_blue';
+    return e.type;
   }
 
   function spawnTraffic(eventMode?: 'alley' | 'breakdown'): void {
@@ -1409,10 +1563,10 @@ export function createBaperRastaEngine(
       passengerCount = 2;
     } else if (roll < 0.76) {
       type = 'local_bus';
-      const localNames = ['রূপসা এক্সপ্রেস', 'মধুমতি পরিবহন', 'যশোর-চুড়ামনকাটি', 'গড়াই লোকাল'];
+      const localNames = ['গড়াই (A.S.B)', 'গড়াই (SUHAIL)', 'গড়াই (Sundarban)', 'গড়াই স্পেশাল'];
       const lName = localNames[Math.floor(Math.random() * localNames.length)];
       mesh = buildLocalBus(lName);
-      label = `লোকাল বাস (${lName})`;
+      label = `গড়াই পরিবহন (${lName.replace('গড়াই ', '')})`;
       value = 13500;
       halfW = 1.29;
       halfL = 4.10;
@@ -1469,6 +1623,13 @@ export function createBaperRastaEngine(
       mesh.add(dangerRing);
     }
 
+    mesh.userData.vehicleMaterialKey = isVip
+      ? 'vip_car'
+      : type === 'bus'
+        ? mass > 5.5
+          ? 'bus_dd'
+          : 'bus_blue'
+        : type;
     attachTrafficLightRig(mesh, halfW, halfL);
 
     const initHeading = isAlleyEvent
@@ -1476,7 +1637,7 @@ export function createBaperRastaEngine(
       : isWrongLane
         ? Math.PI
         : 0;
-    const initY = Math.abs(x) > ROAD_HALF_W ? 0.24 : 0;
+    const initY = getSurfaceY(x);
     mesh.position.set(x, initY, spawnZ);
     mesh.rotation.order = 'YXZ';
     mesh.rotation.y = initHeading;
@@ -2134,7 +2295,7 @@ export function createBaperRastaEngine(
         e.smokeTimer = 0.28 + Math.random() * 0.25;
         spawnExhaustOrDust(e.x, e.y + 0.95, e.z - dir * e.halfL * 0.55, 0x94a3b8, 0.22);
       }
-      e.mesh.position.set(e.x, Math.abs(e.x) > ROAD_HALF_W ? 0.24 : 0, e.z);
+      e.mesh.position.set(e.x, getSurfaceY(e.x), e.z);
       updateTrafficLightEffects(e, dt);
       return;
     }
@@ -2787,23 +2948,28 @@ export function createBaperRastaEngine(
 
     // 9. Realistic pitch (accel/brake dive) & body roll (cornering lean)
     const latAccel = yawRate * e.currentSpeed;
-    const pitchScale = e.mass > 3.5 ? 0.0022 : 0.0014;
+    const pitchScale = e.type === 'moto' ? 0.0038 : e.mass > 3.5 ? 0.0022 : 0.0014;
     const rollSign = e.type === 'moto' ? 1 : -1;
-    const rollScale = e.type === 'moto' ? 0.015 : e.mass > 3.5 ? 0.0055 : 0.0042;
-    const maxRoll = e.type === 'moto' ? 0.22 : e.mass > 3.5 ? 0.075 : 0.055;
-    const targetPitch = Math.max(-0.045, Math.min(0.045, longAccel * pitchScale));
+    const rollScale = e.type === 'moto' ? 0.022 : e.mass > 3.5 ? 0.0055 : 0.0042;
+    const maxRoll = e.type === 'moto' ? 0.42 : e.mass > 3.5 ? 0.075 : 0.055;
+    const maxPitch = e.type === 'moto' ? 0.08 : 0.045;
+    const targetPitch = Math.max(-maxPitch, Math.min(maxPitch, longAccel * pitchScale));
     const targetRoll = Math.max(-maxRoll, Math.min(maxRoll, rollSign * latAccel * rollScale));
 
     e.pitch += (targetPitch - e.pitch) * Math.min(1, 8.5 * dt);
-    e.roll += (targetRoll - e.roll) * Math.min(1, 7.5 * dt);
+    e.roll += (targetRoll - e.roll) * Math.min(1, 8.5 * dt);
 
-    const groundY = Math.abs(e.x) > ROAD_HALF_W ? 0.24 : 0;
-    const rollLift = Math.abs(Math.sin(e.roll)) * (e.halfW * 0.25);
+    const groundY = getSurfaceY(e.x);
+    const rollLift = e.type === 'moto' ? 0 : Math.abs(Math.sin(e.roll)) * (e.halfW * 0.25);
     e.y = groundY + rollLift;
 
     e.mesh.position.set(e.x, e.y, e.z);
     e.mesh.rotation.order = 'YXZ';
     e.mesh.rotation.set(e.pitch, e.heading, e.roll);
+
+    if (e.type === 'moto' && e.mesh.userData?.motoSteerAssembly instanceof THREE.Object3D) {
+      e.mesh.userData.motoSteerAssembly.rotation.y = e.steerAngle * 0.34;
+    }
 
     // 10. Front wheel steering, ground-speed wheel rotation (with bent/wobble support), dangling parts & lights
     if (Array.isArray(e.mesh.userData?.wheels)) {
@@ -2887,8 +3053,9 @@ export function createBaperRastaEngine(
           const relVz = vAz - vBz;
           const relVn = relVx * nx + relVz * nz;
           const impactSpeed = Math.hypot(relVx, relVz);
+          const tangentialSpeed = Math.max(0, impactSpeed - Math.abs(relVn));
 
-          if (relVn < -0.25) {
+          if (relVn < -0.25 || tangentialSpeed >= 2.0) {
             const assessA = computeImpactDamage({
               relVx,
               relVz,
@@ -2896,7 +3063,7 @@ export function createBaperRastaEngine(
               nz,
               hitterMass: mB,
               targetMass: mA,
-              targetStrength: getVehicleStrength(a.type),
+              targetStrength: getVehicleStrength(getTrafficMaterialKey(a)),
               hitterIsHeavy: b.mass > 3.5,
               targetIsHeavy: a.mass > 3.5,
               targetExistingDamage: a.damageLevel,
@@ -2908,13 +3075,13 @@ export function createBaperRastaEngine(
               nz: -nz,
               hitterMass: mA,
               targetMass: mB,
-              targetStrength: getVehicleStrength(b.type),
+              targetStrength: getVehicleStrength(getTrafficMaterialKey(b)),
               hitterIsHeavy: a.mass > 3.5,
               targetIsHeavy: b.mass > 3.5,
               targetExistingDamage: b.damageLevel,
             });
 
-            if (impactSpeed > 6.2 && (a.damaged || b.damaged) && (assessA.shouldWreckAI || assessB.shouldWreckAI)) {
+            if (relVn < -0.25 && impactSpeed > 6.2 && (a.damaged || b.damaged) && (assessA.shouldWreckAI || assessB.shouldWreckAI)) {
               // Real secondary pileup crash with exact localized impact damage!
               const jImp = (-(1 + 0.35) * relVn) / invSum;
               const nVxA = vAx + (jImp / mA) * nx;
@@ -2941,7 +3108,7 @@ export function createBaperRastaEngine(
               b.damageLevel = Math.min(1, b.damageLevel + assessB.severity * 0.45);
 
               if (a.hitCooldown <= 0 && (assessA.shouldScuff || assessA.shouldDent)) {
-                a.hitCooldown = 0.3;
+                a.hitCooldown = 0.28;
                 worldToLocalXZ(contactX, contactZ, a.x, a.z, a.heading, _locA);
                 worldDirToLocalXZ(nx, nz, a.heading, _inA);
                 a.hitLocalX = _locA.x;
@@ -2957,12 +3124,13 @@ export function createBaperRastaEngine(
                   null,
                   null,
                   _inA.x,
-                  _inA.z
+                  _inA.z,
+                  assessA.scrapeSeverity
                 );
                 handleImpactDamageResult(resA, a.x, a.y, a.z, a.heading, a.vx, a.vz, false);
               }
               if (b.hitCooldown <= 0 && (assessB.shouldScuff || assessB.shouldDent)) {
-                b.hitCooldown = 0.3;
+                b.hitCooldown = 0.28;
                 worldToLocalXZ(contactX, contactZ, b.x, b.z, b.heading, _locB);
                 worldDirToLocalXZ(-nx, -nz, b.heading, _inB);
                 b.hitLocalX = _locB.x;
@@ -2978,7 +3146,8 @@ export function createBaperRastaEngine(
                   null,
                   null,
                   _inB.x,
-                  _inB.z
+                  _inB.z,
+                  assessB.scrapeSeverity
                 );
                 handleImpactDamageResult(resB, b.x, b.y, b.z, b.heading, b.vx, b.vz, false);
               }
@@ -2988,31 +3157,77 @@ export function createBaperRastaEngine(
                 AudioFX.playSmash();
               }
             } else {
-              // Gentle traffic rub / rear bump: separate cleanly & yield laterally instead of deadlocking
-              if (a.damaged) {
-                a.vx -= relVx * ratioA * 0.85;
-                a.vz -= relVz * ratioA * 0.85;
-              } else {
-                const fwdAx = -Math.sin(a.heading);
-                const fwdAz = -Math.cos(a.heading);
-                const dotA = nx * fwdAx + nz * fwdAz;
-                if (a.currentSpeed >= 0 && dotA < -0.35) {
-                  a.currentSpeed = Math.min(a.currentSpeed, b.damaged ? 0 : Math.max(0, b.currentSpeed * 0.9));
-                } else if (a.currentSpeed < 0 && dotA > 0.35) {
-                  a.currentSpeed = 0;
-                }
+              // Gentle traffic rub / side-swipe scrape: peel paint along contact flanks & yield cleanly
+              if (a.hitCooldown <= 0 && assessA.shouldScuff) {
+                a.hitCooldown = 0.16;
+                worldToLocalXZ(contactX, contactZ, a.x, a.z, a.heading, _locA);
+                worldDirToLocalXZ(nx, nz, a.heading, _inA);
+                const resA = applyLocalVehicleDent(
+                  a.mesh,
+                  _locA.x,
+                  _locA.z,
+                  Math.min(0.14, assessA.severity),
+                  a.halfW,
+                  a.halfL,
+                  false,
+                  null,
+                  null,
+                  _inA.x,
+                  _inA.z,
+                  assessA.scrapeSeverity
+                );
+                handleImpactDamageResult(resA, a.x, a.y, a.z, a.heading, vAx, vAz, false, false);
               }
-              if (b.damaged) {
-                b.vx += relVx * ratioB * 0.85;
-                b.vz += relVz * ratioB * 0.85;
-              } else {
-                const fwdBx = -Math.sin(b.heading);
-                const fwdBz = -Math.cos(b.heading);
-                const dotB = -nx * fwdBx - nz * fwdBz;
-                if (b.currentSpeed >= 0 && dotB < -0.35) {
-                  b.currentSpeed = Math.min(b.currentSpeed, a.damaged ? 0 : Math.max(0, a.currentSpeed * 0.9));
-                } else if (b.currentSpeed < 0 && dotB > 0.35) {
-                  b.currentSpeed = 0;
+              if (b.hitCooldown <= 0 && assessB.shouldScuff) {
+                b.hitCooldown = 0.16;
+                worldToLocalXZ(contactX, contactZ, b.x, b.z, b.heading, _locB);
+                worldDirToLocalXZ(-nx, -nz, b.heading, _inB);
+                const resB = applyLocalVehicleDent(
+                  b.mesh,
+                  _locB.x,
+                  _locB.z,
+                  Math.min(0.14, assessB.severity),
+                  b.halfW,
+                  b.halfL,
+                  false,
+                  null,
+                  null,
+                  _inB.x,
+                  _inB.z,
+                  assessB.scrapeSeverity
+                );
+                handleImpactDamageResult(resB, b.x, b.y, b.z, b.heading, vBx, vBz, false, false);
+              }
+              if (Math.abs(contactZ) < 42 && tangentialSpeed >= 2.5 && (assessA.scrapeSeverity >= 0.12 || assessB.scrapeSeverity >= 0.12)) {
+                spawnSparks(contactX, 0.82, contactZ, 2);
+              }
+
+              if (relVn < -0.25) {
+                if (a.damaged) {
+                  a.vx -= relVx * ratioA * 0.85;
+                  a.vz -= relVz * ratioA * 0.85;
+                } else {
+                  const fwdAx = -Math.sin(a.heading);
+                  const fwdAz = -Math.cos(a.heading);
+                  const dotA = nx * fwdAx + nz * fwdAz;
+                  if (a.currentSpeed >= 0 && dotA < -0.35) {
+                    a.currentSpeed = Math.min(a.currentSpeed, b.damaged ? 0 : Math.max(0, b.currentSpeed * 0.9));
+                  } else if (a.currentSpeed < 0 && dotA > 0.35) {
+                    a.currentSpeed = 0;
+                  }
+                }
+                if (b.damaged) {
+                  b.vx += relVx * ratioB * 0.85;
+                  b.vz += relVz * ratioB * 0.85;
+                } else {
+                  const fwdBx = -Math.sin(b.heading);
+                  const fwdBz = -Math.cos(b.heading);
+                  const dotB = -nx * fwdBx - nz * fwdBz;
+                  if (b.currentSpeed >= 0 && dotB < -0.35) {
+                    b.currentSpeed = Math.min(b.currentSpeed, a.damaged ? 0 : Math.max(0, a.currentSpeed * 0.9));
+                  } else if (b.currentSpeed < 0 && dotB > 0.35) {
+                    b.currentSpeed = 0;
+                  }
                 }
               }
             }
@@ -3066,8 +3281,10 @@ export function createBaperRastaEngine(
           const vAx = a.damaged ? a.vx : -Math.sin(a.heading) * a.currentSpeed;
           const vAz = a.damaged ? a.vz : -Math.cos(a.heading) * a.currentSpeed;
           const impact = Math.hypot(vAx, vAz);
+          const relVn = vAx * nx + vAz * nz;
+          const tangentialSpeed = Math.max(0, impact - Math.abs(relVn));
 
-          if (vAx * nx + vAz * nz < -0.3) {
+          if (relVn < -0.3 || (impact > 2.2 && tangentialSpeed >= 2.0)) {
             const assessA = computeImpactDamage({
               relVx: vAx,
               relVz: vAz,
@@ -3075,7 +3292,7 @@ export function createBaperRastaEngine(
               nz,
               hitterMass: mD,
               targetMass: mA,
-              targetStrength: getVehicleStrength(a.type),
+              targetStrength: getVehicleStrength(getTrafficMaterialKey(a)),
               hitterIsHeavy: dv.isHeavy,
               targetIsHeavy: a.mass > 3.5,
               targetExistingDamage: a.damageLevel,
@@ -3093,14 +3310,14 @@ export function createBaperRastaEngine(
               targetExistingDamage: dv.damageLevel,
             });
 
-            if (a.damaged && impact > 5.0) {
+            if (a.damaged && impact > 5.0 && relVn < -0.3) {
               a.vx *= 0.45;
               a.vz *= 0.45;
               a.vx += nx * impact * 0.35;
               a.vz += nz * impact * 0.35;
 
               if (a.hitCooldown <= 0) {
-                a.hitCooldown = 0.3;
+                a.hitCooldown = 0.28;
                 if (assessA.shouldScuff || assessA.shouldDent) {
                   worldToLocalXZ(contactX, contactZ, a.x, a.z, a.heading, _locA);
                   worldDirToLocalXZ(nx, nz, a.heading, _inA);
@@ -3115,7 +3332,8 @@ export function createBaperRastaEngine(
                     null,
                     null,
                     _inA.x,
-                    _inA.z
+                    _inA.z,
+                    assessA.scrapeSeverity
                   );
                   handleImpactDamageResult(resA, a.x, a.y, a.z, a.heading, a.vx, a.vz, false);
                 }
@@ -3123,7 +3341,7 @@ export function createBaperRastaEngine(
                 if (assessD.shouldScuff || assessD.shouldDent) {
                   worldToLocalXZ(contactX, contactZ, dv.x, dv.z, dv.heading, _locB);
                   worldDirToLocalXZ(-nx, -nz, dv.heading, _inB);
-                  const dvY = Math.abs(dv.x) > ROAD_HALF_W ? 0.24 : 0;
+                  const dvY = getSurfaceY(dv.x);
                   dv.damageLevel = Math.min(1, (dv.damageLevel || 0) + assessD.severity * 0.35);
                   const resD = applyLocalVehicleDent(
                     dv.mesh,
@@ -3136,7 +3354,8 @@ export function createBaperRastaEngine(
                     null,
                     null,
                     _inB.x,
-                    _inB.z
+                    _inB.z,
+                    assessD.scrapeSeverity
                   );
                   handleImpactDamageResult(resD, dv.x, dvY, dv.z, dv.heading, 0, 0, false);
                 }
@@ -3146,13 +3365,58 @@ export function createBaperRastaEngine(
                 spawnSparks(contactX, 0.8, contactZ, 5);
                 AudioFX.playSmash();
               }
-            } else if (!a.damaged) {
-              a.currentSpeed = Math.min(a.currentSpeed, 1.5);
+            } else {
+              if (a.hitCooldown <= 0 && (assessA.shouldScuff || assessD.shouldScuff)) {
+                a.hitCooldown = 0.16;
+                if (assessA.shouldScuff) {
+                  worldToLocalXZ(contactX, contactZ, a.x, a.z, a.heading, _locA);
+                  worldDirToLocalXZ(nx, nz, a.heading, _inA);
+                  const resA = applyLocalVehicleDent(
+                    a.mesh,
+                    _locA.x,
+                    _locA.z,
+                    Math.min(0.14, assessA.severity),
+                    a.halfW,
+                    a.halfL,
+                    false,
+                    null,
+                    null,
+                    _inA.x,
+                    _inA.z,
+                    assessA.scrapeSeverity
+                  );
+                  handleImpactDamageResult(resA, a.x, a.y, a.z, a.heading, vAx, vAz, false, false);
+                }
+                if (assessD.shouldScuff) {
+                  worldToLocalXZ(contactX, contactZ, dv.x, dv.z, dv.heading, _locB);
+                  worldDirToLocalXZ(-nx, -nz, dv.heading, _inB);
+                  const dvY = getSurfaceY(dv.x);
+                  const resD = applyLocalVehicleDent(
+                    dv.mesh,
+                    _locB.x,
+                    _locB.z,
+                    Math.min(0.14, assessD.severity),
+                    dv.halfW,
+                    dv.halfL,
+                    false,
+                    null,
+                    null,
+                    _inB.x,
+                    _inB.z,
+                    assessD.scrapeSeverity
+                  );
+                  handleImpactDamageResult(resD, dv.x, dvY, dv.z, dv.heading, 0, 0, false, false);
+                }
+              }
+              if (!a.damaged && relVn < -0.3) {
+                a.currentSpeed = Math.min(a.currentSpeed, 1.5);
+              }
             }
           }
 
           a.mesh.position.set(a.x, a.y, a.z);
-          dv.mesh.position.set(dv.x, Math.abs(dv.x) > ROAD_HALF_W ? 0.24 : 0, dv.z);
+          const dvLayLift = Math.abs(Math.sin(dv.mesh.rotation.z)) * (dv.halfW * 0.88);
+          dv.mesh.position.set(dv.x, getSurfaceY(dv.x) + dvLayLift, dv.z);
         }
       }
     }
@@ -3161,6 +3425,7 @@ export function createBaperRastaEngine(
     const pHalfW = playerVehicle ? playerVehicle.halfW : 0.42;
     const pHalfL = playerVehicle ? playerVehicle.halfL : 0.42;
     const pHulls = playerVehicle ? playerVehicle.hulls : undefined;
+    const nowMs = performance.now();
 
     for (const dv of drivableVehicles) {
       if (dv === playerVehicle) continue;
@@ -3182,6 +3447,7 @@ export function createBaperRastaEngine(
           _satHit
         )
       ) {
+        let motoCrashSide = 0;
         const nx = _satHit.nx;
         const nz = _satHit.nz;
         const pen = _satHit.pen;
@@ -3208,16 +3474,48 @@ export function createBaperRastaEngine(
         const preImpactVz = state.velZ;
         const impactSpeed = Math.hypot(preImpactVx, preImpactVz);
         const vn = preImpactVx * nx + preImpactVz * nz;
-        if (vn < 0) {
-          const bounce = playerVehicle ? 0.35 : 0.05;
-          const recoil = (1 + bounce) * pShare;
-          state.velX -= vn * nx * recoil;
-          state.velZ -= vn * nz * recoil;
-          const fwdX = -Math.sin(state.playerHeading);
-          const fwdZ = -Math.cos(state.playerHeading);
-          state.speed = state.velX * fwdX + state.velZ * fwdZ;
+        const tangentialSpeed = Math.max(0, impactSpeed - Math.abs(vn));
+        const tx = -nz;
+        const tz = nx;
+        const vt = preImpactVx * tx + preImpactVz * tz;
 
-          if (playerVehicle && impactSpeed > 2.5) {
+        if (vn < 0 || (playerVehicle && impactSpeed > 2.0 && tangentialSpeed >= 2.0)) {
+          if (vn < 0) {
+            const bounce = playerVehicle ? 0.34 : 0.05;
+            const recoil = (1 + bounce) * pShare;
+            const jx = -vn * nx * recoil;
+            const jz = -vn * nz * recoil;
+            state.velX += jx;
+            state.velZ += jz;
+            if (Math.abs(vt) > 0.5) {
+              const scrapeDrag = Math.min(0.18, 0.06 * pShare);
+              state.velX -= vt * tx * scrapeDrag;
+              state.velZ -= vt * tz * scrapeDrag;
+            }
+            const fwdX = -Math.sin(state.playerHeading);
+            const fwdZ = -Math.cos(state.playerHeading);
+            state.speed = state.velX * fwdX + state.velZ * fwdZ;
+
+            if (playerVehicle) {
+              const rx = contactX - state.playerX;
+              const rz = contactZ;
+              const torqueY = rz * jx - rx * jz;
+              const inertiaY = Math.max(
+                0.6,
+                pMass * (pHalfW * pHalfW + pHalfL * pHalfL) * 0.42
+              );
+              state.yawVel += Math.max(-3.6, Math.min(3.6, (torqueY * pMass) / inertiaY));
+            }
+          } else if (playerVehicle) {
+            const scrapeDrag = Math.min(0.05, 0.025 * pShare);
+            state.velX -= vt * tx * scrapeDrag;
+            state.velZ -= vt * tz * scrapeDrag;
+            const fwdX = -Math.sin(state.playerHeading);
+            const fwdZ = -Math.cos(state.playerHeading);
+            state.speed = state.velX * fwdX + state.velZ * fwdZ;
+          }
+
+          if (playerVehicle && impactSpeed > 2.0) {
             const assessD = computeImpactDamage({
               relVx: preImpactVx,
               relVz: preImpactVz,
@@ -3243,73 +3541,107 @@ export function createBaperRastaEngine(
               targetExistingDamage: playerVehicle.damageLevel,
             });
             const maxSev = Math.max(assessD.severity, assessP.severity);
+            const maxScrape = Math.max(assessD.scrapeSeverity, assessP.scrapeSeverity);
 
-            state.pitchVel -= pShare * Math.min(0.8, Math.abs(vn) * 0.035);
-            state.rollVel += (nx >= 0 ? -1 : 1) * pShare * Math.min(0.6, Math.abs(vn) * 0.025);
-            state.heaveVel -= pShare * Math.min(0.6, Math.abs(vn) * 0.04);
+            worldToLocalXZ(contactX, contactZ, state.playerX, 0, state.playerHeading, _locA);
+            worldDirToLocalXZ(nx, nz, state.playerHeading, _inA);
 
-            if (assessD.shouldScuff || assessD.shouldDent) {
-              worldToLocalXZ(contactX, contactZ, dv.x, dv.z, dv.heading, _locB);
-              worldDirToLocalXZ(-nx, -nz, dv.heading, _inB);
-              dv.damageLevel = Math.min(1, (dv.damageLevel || 0) + assessD.severity * 0.34);
-              const dvY = Math.abs(dv.x) > ROAD_HALF_W ? 0.24 : 0;
-              const resD = applyLocalVehicleDent(
-                dv.mesh,
-                _locB.x,
-                _locB.z,
-                assessD.severity,
-                dv.halfW,
-                dv.halfL,
-                false,
-                null,
-                null,
-                _inB.x,
-                _inB.z
-              );
-              handleImpactDamageResult(resD, dv.x, dvY, dv.z, dv.heading, 0, 0, true, false);
+            if (vn < -0.4) {
+              const kick = pShare * Math.min(1.05, 0.14 + Math.abs(vn) * 0.044);
+              state.pitchVel += (-_inA.z * 1.15 - 0.3) * kick;
+              state.rollVel += _inA.x * 1.2 * kick;
+              state.heaveVel -= Math.min(0.75, 0.12 + kick * 0.58);
+
+              const headKick = Math.min(1.35, (0.24 + assessP.severity * 1.05) * (0.45 + pShare * 0.85));
+              state.fpImpactVelX += Math.max(-1.6, Math.min(1.6, -_inA.x * headKick * 1.35));
+              state.fpImpactVelZ += Math.max(-1.8, Math.min(1.8, -_inA.z * headKick * 1.55));
+              state.fpImpactVelY += Math.max(-1.0, Math.min(1.0, -headKick * 0.5));
             }
 
-            if (assessP.shouldScuff || assessP.shouldDent) {
-              worldToLocalXZ(contactX, contactZ, state.playerX, 0, state.playerHeading, _locA);
-              worldDirToLocalXZ(nx, nz, state.playerHeading, _inA);
-              playerVehicle.damageLevel = Math.min(
-                1,
-                (playerVehicle.damageLevel || 0) + assessP.severity * 0.52
-              );
-              const pY = Math.abs(state.playerX) > ROAD_HALF_W ? 0.24 : 0;
-              const resP = applyLocalVehicleDent(
-                playerVehicle.mesh,
-                _locA.x,
-                _locA.z,
-                assessP.severity,
-                playerVehicle.halfW,
-                playerVehicle.halfL,
-                true,
-                playerGroup,
-                headlightBeam,
-                _inA.x,
-                _inA.z
-              );
-              handleImpactDamageResult(
-                resP,
-                state.playerX,
-                pY,
-                0,
-                state.playerHeading,
-                state.velX,
-                state.velZ,
-                true,
-                true
-              );
-            }
+            const lastHitMs = (dv.mesh.userData.lastHitMs as number) || 0;
+            const lastScrapeMs = (dv.mesh.userData.lastScrapeMs as number) || 0;
+            const isHardHit = maxSev >= 0.22;
+            const canApplyHardHit = isHardHit && nowMs - lastHitMs >= 280;
+            const canApplyScrape = !isHardHit && nowMs - lastScrapeMs >= 180;
 
-            if (maxSev >= 0.14) {
-              spawnSparks(contactX, 0.85, contactZ, Math.round(3 + maxSev * 8));
-              state.shakeTimer = 0.1 + maxSev * 0.14;
-              state.shakeAmp = Math.min(0.4, 0.06 + maxSev * 0.28);
-              AudioFX.playSmash();
+            if ((canApplyHardHit || canApplyScrape) && (assessD.shouldScuff || assessD.shouldDent || assessP.shouldScuff || assessP.shouldDent)) {
+              if (canApplyHardHit) dv.mesh.userData.lastHitMs = nowMs;
+              dv.mesh.userData.lastScrapeMs = nowMs;
+
+              if (assessD.shouldScuff || assessD.shouldDent) {
+                worldToLocalXZ(contactX, contactZ, dv.x, dv.z, dv.heading, _locB);
+                worldDirToLocalXZ(-nx, -nz, dv.heading, _inB);
+                if (assessD.severity >= 0.10) {
+                  dv.damageLevel = Math.min(1, (dv.damageLevel || 0) + assessD.severity * 0.32);
+                }
+                const dvY = getSurfaceY(dv.x);
+                const resD = applyLocalVehicleDent(
+                  dv.mesh,
+                  _locB.x,
+                  _locB.z,
+                  assessD.severity,
+                  dv.halfW,
+                  dv.halfL,
+                  false,
+                  null,
+                  null,
+                  _inB.x,
+                  _inB.z,
+                  assessD.scrapeSeverity
+                );
+                handleImpactDamageResult(resD, dv.x, dvY, dv.z, dv.heading, 0, 0, true, false);
+              }
+
+              if (assessP.shouldScuff || assessP.shouldDent) {
+                if (assessP.severity >= 0.10) {
+                  playerVehicle.damageLevel = Math.min(
+                    1,
+                    (playerVehicle.damageLevel || 0) + assessP.severity * 0.48
+                  );
+                }
+                const pY = getSurfaceY(state.playerX);
+                const resP = applyLocalVehicleDent(
+                  playerVehicle.mesh,
+                  _locA.x,
+                  _locA.z,
+                  assessP.severity,
+                  playerVehicle.halfW,
+                  playerVehicle.halfL,
+                  true,
+                  playerGroup,
+                  headlightBeam,
+                  _inA.x,
+                  _inA.z,
+                  assessP.scrapeSeverity
+                );
+                handleImpactDamageResult(
+                  resP,
+                  state.playerX,
+                  pY,
+                  0,
+                  state.playerHeading,
+                  state.velX,
+                  state.velZ,
+                  true,
+                  true
+                );
+              }
+
+              if (maxSev >= 0.22) {
+                spawnSparks(contactX, 0.85, contactZ, Math.round(3 + maxSev * 8));
+                state.shakeTimer = 0.1 + maxSev * 0.14;
+                state.shakeAmp = Math.min(0.4, 0.06 + maxSev * 0.28);
+                AudioFX.playSmash();
+              } else if (maxScrape >= 0.06) {
+                spawnSparks(contactX, 0.82, contactZ, 2);
+                AudioFX.playCurbThud();
+              }
             } else if (Math.abs(vn) > 1.5) {
               AudioFX.playCurbThud();
+            }
+
+            if (playerVehicle.kind === 'moto' && assessP.severity >= 0.48 && !state.boardingAnim) {
+              motoCrashSide = _inA.x >= 0 ? -1 : 1;
             }
           }
         }
@@ -3320,7 +3652,12 @@ export function createBaperRastaEngine(
         } else {
           playerAvatar.position.x = state.playerX;
         }
-        dv.mesh.position.set(dv.x, Math.abs(dv.x) > ROAD_HALF_W ? 0.24 : 0, dv.z);
+        const dvLayLift = Math.abs(Math.sin(dv.mesh.rotation.z)) * (dv.halfW * 0.88);
+        dv.mesh.position.set(dv.x, getSurfaceY(dv.x) + dvLayLift, dv.z);
+        if (playerVehicle && motoCrashSide !== 0) {
+          finishExitVehicle(playerVehicle, false, motoCrashSide);
+          break;
+        }
         void scrollZ;
       }
     }
@@ -3330,8 +3667,9 @@ export function createBaperRastaEngine(
   // WORLD SHIFT & GTA ENTER/EXIT ANY VEHICLE
   // -------------------------------------------------------------------------
   function shiftWorldZ(dz: number, excludeVehicle: DrivableVehicle | null): void {
-    if (roadAsphaltTex) roadAsphaltTex.offset.y += dz * (10 / 320);
-    if (brickFootpathTex) brickFootpathTex.offset.y += dz * (16 / 320);
+    if (roadAsphaltTex) roadAsphaltTex.offset.y += dz * (10 / 420);
+    if (brickFootpathTex) brickFootpathTex.offset.y += dz * (5 / 420);
+    if (brickFootpathTexR) brickFootpathTexR.offset.y += dz * (5 / 420);
     streetPoles.forEach((p) => {
       p.position.z += dz;
       if (p.position.z > 28) p.position.z -= 240;
@@ -3428,14 +3766,18 @@ export function createBaperRastaEngine(
     if (e.type === 'moto') {
       kind = 'moto';
       soundProfile = 'moto';
-      maxSpeed = 29.0;
-      maxReverse = -4.5;
-      accel = 5.8;
-      brakeForce = 13.5;
-      drag = 0.45;
-      turnRate = 2.6;
-      steerSpeed = 6.5;
-      grip = 9.6;
+      maxSpeed = 31.0;
+      maxReverse = -4.0;
+      accel = 6.4;
+      brakeForce = 15.0;
+      drag = 0.42;
+      turnRate = 2.75;
+      steerSpeed = 7.2;
+      grip = 10.2;
+      pitchFactor = 0.0052;
+      rollFactor = 0.0195;
+      suspStiffness = 40;
+      suspDamping = 8.2;
       wheelRadius = 0.34;
       camY = 3.8;
       camDist = 6.8;
@@ -3537,6 +3879,7 @@ export function createBaperRastaEngine(
       isHeavy = true;
     }
 
+    e.mesh.userData.vehicleMaterialKey = kind;
     return {
       id: `hijacked_${e.type}_${Date.now()}`,
       kind,
@@ -3740,6 +4083,11 @@ export function createBaperRastaEngine(
       hasDoor,
       gear: state.gear,
       rpm: state.rpm,
+      camAdjusted:
+        Math.abs(state.orbitYaw) > 0.08 ||
+        Math.abs(state.orbitPitch) > 0.08 ||
+        Math.abs(state.camZoom - 1) > 0.08 ||
+        Math.abs(state.fpZoom - 1) > 0.08,
     });
   }
 
@@ -3754,9 +4102,11 @@ export function createBaperRastaEngine(
     chaserAgents = [];
     debrisParticles.forEach((d) => {
       scene.remove(d.mesh);
-      const mat = d.mesh.material;
-      if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-      else mat.dispose();
+      if (!d.mesh.userData?.sharedMat) {
+        const mat = d.mesh.material;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else mat.dispose();
+      }
     });
     debrisParticles = [];
     flyingParts.forEach((fp) => {
@@ -3766,6 +4116,10 @@ export function createBaperRastaEngine(
     skidPool.forEach((s) => {
       s.mesh.visible = false;
       s.life = 0;
+    });
+    smokePool.forEach((sm) => {
+      sm.mesh.visible = false;
+      sm.life = 0;
     });
     state.hadPrevSkidPos = false;
     state.slipIntensity = 0;
@@ -3778,6 +4132,9 @@ export function createBaperRastaEngine(
     state.analog.gas = 0;
     state.analog.brake = 0;
     state.analog.boost = false;
+    state.analog.footX = 0;
+    state.analog.footY = 0;
+    state.analog.footSprint = false;
     AudioFX.updateEngine(0, null, false);
     AudioFX.updateRain(0, false);
     AudioFX.playGameOver();
@@ -3824,14 +4181,32 @@ export function createBaperRastaEngine(
     state.rollVel = 0;
     state.heave = 0;
     state.heaveVel = 0;
+    state.yawVel = 0;
+    state.wallScrapeCooldown = 0;
+    state.fpImpactX = 0;
+    state.fpImpactY = 0;
+    state.fpImpactZ = 0;
+    state.fpImpactVelX = 0;
+    state.fpImpactVelY = 0;
+    state.fpImpactVelZ = 0;
     state.orbitYaw = 0;
     state.orbitPitch = 0;
     state.smoothOrbitYaw = 0;
     state.smoothOrbitPitch = 0;
+    state.analog.footX = 0;
+    state.analog.footY = 0;
+    state.analog.footSprint = false;
 
     playerAvatar.visible = false;
+    v.mesh.rotation.z = 0;
+    v.mesh.rotation.x = 0;
+    v.mesh.position.y = getSurfaceY(v.x);
     if (v.kind === 'rickshaw') {
       playerDriverGroup.visible = true;
+    } else if (v.kind === 'moto') {
+      v.mesh.children.forEach((c) => {
+        if (c.userData?.isRider) c.visible = true;
+      });
     }
 
     if (fromDoorSequence) {
@@ -3853,15 +4228,19 @@ export function createBaperRastaEngine(
     emitHud(true);
   }
 
-  function finishExitVehicle(v: DrivableVehicle, fromDoorSequence: boolean): void {
+  function finishExitVehicle(v: DrivableVehicle, fromDoorSequence: boolean, laidDownSide = 0): void {
     v.mesh.visible = true;
     v.x = state.playerX;
     v.z = 0;
     v.heading = state.playerHeading;
-    v.mesh.position.set(v.x, Math.abs(v.x) > ROAD_HALF_W ? 0.24 : 0, 0);
+    const baseY = getSurfaceY(v.x);
+    const layTilt = laidDownSide !== 0 ? laidDownSide * 1.40 : 0;
+    const layLift = laidDownSide !== 0 ? Math.abs(Math.sin(layTilt)) * (v.halfW * 0.92) : 0;
+    v.mesh.position.set(v.x, baseY + layLift, 0);
+    v.mesh.rotation.order = 'YXZ';
     v.mesh.rotation.y = v.heading;
     v.mesh.rotation.x = 0;
-    v.mesh.rotation.z = 0;
+    v.mesh.rotation.z = layTilt;
 
     if (v.kind === 'rickshaw') {
       playerDriverGroup.visible = false;
@@ -3900,24 +4279,42 @@ export function createBaperRastaEngine(
     state.rollVel = 0;
     state.heave = 0;
     state.heaveVel = 0;
+    state.yawVel = 0;
+    state.wallScrapeCooldown = 0;
+    state.fpImpactX = 0;
+    state.fpImpactY = 0;
+    state.fpImpactZ = 0;
+    state.fpImpactVelX = 0;
+    state.fpImpactVelY = 0;
+    state.fpImpactVelZ = 0;
     state.orbitYaw = 0;
     state.orbitPitch = 0;
     state.smoothOrbitYaw = 0;
     state.smoothOrbitPitch = 0;
+    state.analog.steer = 0;
+    state.analog.gas = 0;
+    state.analog.brake = 0;
+    state.analog.boost = false;
+    state.analog.footX = 0;
+    state.analog.footY = 0;
+    state.analog.footSprint = false;
     state.playerX = Math.max(-(ROAD_HALF_W + 2.6), v.x + stepX);
     shiftWorldZ(-stepZ, null);
 
-    playerAvatar.position.set(state.playerX, Math.abs(state.playerX) > ROAD_HALF_W ? 0.24 : 0, 0);
+    playerAvatar.position.set(state.playerX, getSurfaceY(state.playerX), 0);
     playerAvatar.rotation.y = state.playerHeading;
     playerAvatar.visible = true;
 
-    if (fromDoorSequence) {
+    if (laidDownSide !== 0) {
+      callbacks.onToast('🏍️ ধাক্কায় বাইক থেকে ছিটকে পড়েছেন! কাছে গিয়ে আবার উঠুন', '#f97316');
+    } else if (fromDoorSequence) {
       v.mesh.userData.doorTarget = 0;
       AudioFX.playDoor(isBusKind(v.kind), false);
+      callbacks.onToast(`🚶 ${v.name} থেকে নামলেন! বামে ড্র্যাগ করে হাঁটুন, ডানে ঘুরুন`, '#6effbe');
     } else {
       AudioFX.playCharge();
+      callbacks.onToast(`🚶 ${v.name} থেকে নামলেন! বামে ড্র্যাগ করে হাঁটুন, ডানে ঘুরুন`, '#6effbe');
     }
-    callbacks.onToast(`🚶 ${v.name} থেকে নামলেন! যেকোনো গাড়িতে উঠুন`, '#6effbe');
     emitHud(true);
   }
 
@@ -4012,6 +4409,8 @@ export function createBaperRastaEngine(
     state.smoothCamZoom = 1;
     state.fpZoom = 1;
     state.smoothFpZoom = 1;
+    state.lookBackHeld = false;
+    state.smoothLookBackYaw = 0;
     state.steerAngle = 0;
     state.velX = 0;
     state.velZ = 0;
@@ -4027,6 +4426,14 @@ export function createBaperRastaEngine(
     state.rollVel = 0;
     state.heave = 0;
     state.heaveVel = 0;
+    state.yawVel = 0;
+    state.wallScrapeCooldown = 0;
+    state.fpImpactX = 0;
+    state.fpImpactY = 0;
+    state.fpImpactZ = 0;
+    state.fpImpactVelX = 0;
+    state.fpImpactVelY = 0;
+    state.fpImpactVelZ = 0;
     state.wasOnFootpath = false;
     state.tireSlipTimer = 0;
     state.slipIntensity = 0;
@@ -4054,6 +4461,9 @@ export function createBaperRastaEngine(
     state.analog.gas = 0;
     state.analog.brake = 0;
     state.analog.boost = false;
+    state.analog.footX = 0;
+    state.analog.footY = 0;
+    state.analog.footSprint = false;
     rainLines.visible = false;
     activeVehicleBeam.visible = false;
 
@@ -4076,6 +4486,9 @@ export function createBaperRastaEngine(
       state.analog.gas = 0;
       state.analog.brake = 0;
       state.analog.boost = false;
+      state.analog.footX = 0;
+      state.analog.footY = 0;
+      state.analog.footSprint = false;
       AudioFX.updateEngine(0, null, false);
       AudioFX.updateRain(0, false);
       emitHud(true);
@@ -4120,7 +4533,24 @@ export function createBaperRastaEngine(
     state.smoothOrbitPitch = 0;
     state.fpHeadYaw = 0;
     state.fpHeadSway = 0;
+    state.lookBackHeld = false;
+    state.smoothLookBackYaw = 0;
     emitHud(true);
+  }
+
+  function resetCameraView(): void {
+    state.orbitYaw = 0;
+    state.orbitPitch = 0;
+    state.camZoom = 1;
+    state.fpZoom = 1;
+    state.lookBackHeld = false;
+    state.lastCamInputTime = performance.now();
+    emitHud(true);
+  }
+
+  function setLookBack(active: boolean): void {
+    state.lookBackHeld = active;
+    state.lastCamInputTime = performance.now();
   }
 
   function cycleTimeWeather(): void {
@@ -4171,6 +4601,15 @@ export function createBaperRastaEngine(
     }
     if (typeof patch.boost === 'boolean') {
       state.analog.boost = patch.boost;
+    }
+    if (typeof patch.footX === 'number') {
+      state.analog.footX = Math.max(-1, Math.min(1, patch.footX));
+    }
+    if (typeof patch.footY === 'number') {
+      state.analog.footY = Math.max(-1, Math.min(1, patch.footY));
+    }
+    if (typeof patch.footSprint === 'boolean') {
+      state.analog.footSprint = patch.footSprint;
     }
   }
 
@@ -4279,6 +4718,9 @@ export function createBaperRastaEngine(
   // -------------------------------------------------------------------------
   function updateGame(dt: number): void {
     if (state.mode !== 'PLAYING') return;
+    if (state.wallScrapeCooldown > 0) {
+      state.wallScrapeCooldown = Math.max(0, state.wallScrapeCooldown - dt);
+    }
 
     // Handle smooth bus/truck door boarding & exiting sequence
     if (state.boardingAnim) {
@@ -4403,24 +4845,55 @@ export function createBaperRastaEngine(
     let activeHeadlightFactor = 1;
 
     if (onFoot) {
-      const walkMax = boostActive ? 10.5 : 6.8;
-      if (gasAmount > 0.08) {
-        state.speed = Math.min(walkMax * gasAmount, state.speed + 28 * gasAmount * dt);
-      } else if (brakeAmount > 0.08) {
-        state.speed = Math.max(-4.5 * brakeAmount, state.speed - 24 * brakeAmount * dt);
-      } else {
-        if (state.speed > 0) state.speed = Math.max(0, state.speed - 36 * dt);
-        else if (state.speed < 0) state.speed = Math.min(0, state.speed + 36 * dt);
+      // Keyboard A/D turns character direction smoothly on foot
+      if (keySteer !== 0) {
+        state.playerHeading += keySteer * 2.8 * dt;
+        if (state.playerHeading > Math.PI) state.playerHeading -= Math.PI * 2;
+        if (state.playerHeading < -Math.PI) state.playerHeading += Math.PI * 2;
       }
-      const reverseSign = state.speed < -0.5 ? -1 : 1;
-      state.playerHeading += steerInput * reverseSign * 3.3 * dt;
-      if (state.playerHeading > Math.PI) state.playerHeading -= Math.PI * 2;
-      if (state.playerHeading < -Math.PI) state.playerHeading += Math.PI * 2;
 
-      vx = -Math.sin(state.playerHeading) * state.speed;
-      scrollZ = Math.cos(state.playerHeading) * state.speed * dt;
-      state.velX = vx;
-      state.velZ = -Math.cos(state.playerHeading) * state.speed;
+      const touchMag = Math.hypot(state.analog.footX, state.analog.footY);
+      let localRight = 0;
+      let localFwd = 0;
+      if (touchMag > 0.04) {
+        localRight = state.analog.footX;
+        localFwd = state.analog.footY;
+      } else if (gasAmount > 0.08) {
+        localFwd = gasAmount;
+      } else if (brakeAmount > 0.08) {
+        localFwd = -brakeAmount * 0.68;
+      }
+
+      const normLen = Math.hypot(localRight, localFwd);
+      if (normLen > 1) {
+        localRight /= normLen;
+        localFwd /= normLen;
+      }
+
+      const isSprinting = Boolean(state.analog.footSprint || boostActive);
+      const walkMax = isSprinting ? 9.4 : 5.8;
+      const fwdFactor = localFwd < 0 ? localFwd * 0.68 : localFwd;
+
+      const fwdX = -Math.sin(state.playerHeading);
+      const fwdZ = -Math.cos(state.playerHeading);
+      const rightX = Math.cos(state.playerHeading);
+      const rightZ = -Math.sin(state.playerHeading);
+
+      const targetVx = (fwdX * fwdFactor + rightX * localRight * 0.85) * walkMax;
+      const targetVz = (fwdZ * fwdFactor + rightZ * localRight * 0.85) * walkMax;
+      const moveLerp = 1 - Math.exp(-(normLen > 0.04 ? 15 : 22) * dt);
+
+      state.velX += (targetVx - state.velX) * moveLerp;
+      state.velZ += (targetVz - state.velZ) * moveLerp;
+      if (normLen <= 0.04 && Math.hypot(state.velX, state.velZ) < 0.08) {
+        state.velX = 0;
+        state.velZ = 0;
+      }
+
+      vx = state.velX;
+      scrollZ = -state.velZ * dt;
+      const magSpeed = Math.hypot(state.velX, state.velZ);
+      state.speed = localFwd < -0.15 && Math.abs(localFwd) >= Math.abs(localRight) ? -magSpeed : magSpeed;
       AudioFX.updateEngine(0, null, false);
     } else {
       const activeWheels =
@@ -4630,7 +5103,9 @@ export function createBaperRastaEngine(
         shapedSteer * moveDir * v.turnRate * lowSpeedFactor * highSpeedDamp +
         damageSteerNoise * moveDir;
 
-      state.playerHeading += yawRate * dt;
+      state.playerHeading += (yawRate + state.yawVel) * dt;
+      state.yawVel *= Math.exp(-5.2 * dt);
+      if (Math.abs(state.yawVel) < 0.002) state.yawVel = 0;
       if (state.playerHeading > Math.PI) state.playerHeading -= Math.PI * 2;
       if (state.playerHeading < -Math.PI) state.playerHeading += Math.PI * 2;
 
@@ -4653,17 +5128,27 @@ export function createBaperRastaEngine(
       latAccel = yawRate * forwardVel;
 
       const rollSpeedRatio = Math.min(1.25, speedMag / Math.max(12, v.maxSpeed));
-      const rollEngage = Math.max(0, (rollSpeedRatio - 0.2) / 0.75);
+      const rollEngage =
+        v.kind === 'moto'
+          ? Math.max(0, Math.min(1, (speedMag - 2.0) / 8.5))
+          : Math.max(0, (rollSpeedRatio - 0.2) / 0.75);
       const rollCurve = 0.35 * rollEngage + 0.65 * rollEngage * rollEngage;
       const rollSign = v.kind === 'moto' ? 1 : -1;
-      const maxRollAngle = v.isHeavy ? 0.105 : v.kind === 'moto' ? 0.19 : 0.088;
+      const maxRollAngle = v.isHeavy ? 0.105 : v.kind === 'moto' ? 0.50 : 0.088;
+      const motoSlipWobble =
+        v.kind === 'moto' && state.slipIntensity > 0.22
+          ? Math.sin(nowSec * 17) * (state.slipIntensity - 0.2) * 0.09
+          : 0;
       const rawRoll =
-        (rollSpeedRatio < 0.18
-          ? 0
-          : rollSign * latAccel * v.rollFactor * (0.3 + 0.95 * rollCurve)) +
+        (v.kind === 'moto'
+          ? rollSign * latAccel * v.rollFactor * (0.35 + 0.85 * rollCurve) + motoSlipWobble
+          : rollSpeedRatio < 0.18
+            ? 0
+            : rollSign * latAccel * v.rollFactor * (0.3 + 0.95 * rollCurve)) +
         _handlingEffects.rollBias;
 
-      const targetPitch = Math.max(-0.078, Math.min(0.078, longAccel * v.pitchFactor * 0.96));
+      const maxPitchClamp = v.kind === 'moto' ? 0.115 : 0.078;
+      const targetPitch = Math.max(-maxPitchClamp, Math.min(maxPitchClamp, longAccel * v.pitchFactor * 0.96));
       const targetRoll = Math.max(-maxRollAngle, Math.min(maxRollAngle, rawRoll));
 
       // Balanced suspension damping (~0.70-0.78 critical): conveys real vehicle weight with one clean settle, no endless rocking
@@ -4739,12 +5224,57 @@ export function createBaperRastaEngine(
     const maxX = insideCampus || alignedWithGate ? ROAD_HALF_W + 138.0 : ROAD_HALF_W + 2.6;
 
     let nextX = state.playerX + vx * dt;
+    let wallNormalX = 0;
     if (insideCampus && !alignedWithGate && nextX < ROAD_HALF_W + 4.5) {
       nextX = ROAD_HALF_W + 4.5;
       state.velX = Math.max(0, state.velX);
+      wallNormalX = 1;
     }
     if (nextX < minX || nextX > maxX) {
+      wallNormalX = nextX < minX ? 1 : -1;
       state.velX *= 0.2;
+    }
+    if (wallNormalX !== 0 && v) {
+      const wallSpeed = Math.hypot(vx, state.velZ);
+      if (wallSpeed > 2.2 && state.wallScrapeCooldown <= 0) {
+        state.wallScrapeCooldown = 0.18;
+        const latHitSpeed = Math.abs(vx);
+        const scrapeSev = Math.min(0.68, wallSpeed / 20.0);
+        const wallRatio = latHitSpeed / 18.0;
+        const dentSev = latHitSpeed > 4.2 ? Math.min(0.48, wallRatio * (0.35 + 0.65 * wallRatio)) : 0.04;
+        const contactWorldX = Math.max(minX, Math.min(maxX, nextX)) - wallNormalX * v.halfW;
+        worldToLocalXZ(contactWorldX, 0, state.playerX, 0, state.playerHeading, _locB);
+        worldDirToLocalXZ(wallNormalX, 0, state.playerHeading, _inB);
+        const resW = applyLocalVehicleDent(
+          v.mesh,
+          _locB.x,
+          _locB.z,
+          dentSev,
+          v.halfW,
+          v.halfL,
+          true,
+          playerGroup,
+          headlightBeam,
+          _inB.x,
+          _inB.z,
+          scrapeSev
+        );
+        const wY = getSurfaceY(state.playerX);
+        handleImpactDamageResult(
+          resW,
+          state.playerX,
+          wY,
+          0,
+          state.playerHeading,
+          state.velX,
+          state.velZ,
+          true,
+          dentSev >= 0.19
+        );
+        spawnSparks(contactWorldX, wY + 0.75, 0, dentSev >= 0.18 ? 5 : 2);
+        AudioFX.playCurbThud();
+        state.speed *= 0.94;
+      }
     }
     state.playerX = Math.max(minX, Math.min(maxX, nextX));
 
@@ -4757,21 +5287,36 @@ export function createBaperRastaEngine(
     }
 
     const onFootpath = Math.abs(state.playerX) > ROAD_HALF_W;
-    const targetY = onFootpath ? 0.24 : 0;
+    const targetY = getSurfaceY(state.playerX);
 
     if (onFoot) {
       playerAvatar.position.x = state.playerX;
-      playerAvatar.position.y += (targetY - playerAvatar.position.y) * Math.min(1, 14 * dt);
-      playerAvatar.rotation.y = state.playerHeading;
 
-      if (absSpeed > 0.4) {
-        state.walkCycle += absSpeed * dt * 1.4;
-        const swing = Math.sin(state.walkCycle) * 0.65;
+      if (absSpeed > 0.35) {
+        state.walkCycle += absSpeed * dt * 1.45;
+        const swing = Math.sin(state.walkCycle) * Math.min(0.75, 0.35 + absSpeed * 0.055);
         avatarLimbs.leftLeg.rotation.x = swing;
         avatarLimbs.rightLeg.rotation.x = -swing;
         avatarLimbs.leftArm.rotation.x = -swing * 0.8;
         avatarLimbs.rightArm.rotation.x = swing * 0.8;
+
+        const strideBob = Math.abs(Math.sin(state.walkCycle)) * 0.045;
+        playerAvatar.position.y += (targetY + strideBob - playerAvatar.position.y) * Math.min(1, 16 * dt);
+
+        // Face direction of travel when walking forward/diagonally, keep heading when backpedaling
+        const desiredAvatarYaw =
+          state.speed >= -0.25 ? Math.atan2(-state.velX, -state.velZ) : state.playerHeading;
+        let yawDiff = desiredAvatarYaw - playerAvatar.rotation.y;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        playerAvatar.rotation.y += yawDiff * (1 - Math.exp(-14 * dt));
       } else {
+        playerAvatar.position.y += (targetY - playerAvatar.position.y) * Math.min(1, 14 * dt);
+        let yawDiff = state.playerHeading - playerAvatar.rotation.y;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        playerAvatar.rotation.y += yawDiff * (1 - Math.exp(-14 * dt));
+
         avatarLimbs.leftLeg.rotation.x *= 0.8;
         avatarLimbs.rightLeg.rotation.x *= 0.8;
         avatarLimbs.leftArm.rotation.x *= 0.8;
@@ -4785,7 +5330,8 @@ export function createBaperRastaEngine(
       v.mesh.position.x = state.playerX;
       const baseHeight = v.mesh.position.y - state.heave;
       const smoothBaseY = baseHeight + (targetY - baseHeight) * Math.min(1, 10 * dt);
-      const rollClearance = Math.abs(Math.sin(state.roll)) * (v.halfW * 0.35);
+      const rollClearance =
+        v.kind === 'moto' ? 0 : Math.abs(Math.sin(state.roll)) * (v.halfW * 0.35);
       v.mesh.position.y = Math.max(targetY + rollClearance, smoothBaseY + state.heave);
       v.mesh.position.z = 0;
 
@@ -4793,6 +5339,11 @@ export function createBaperRastaEngine(
       v.mesh.rotation.y = state.playerHeading;
       v.mesh.rotation.x = state.pitch;
       v.mesh.rotation.z = state.roll;
+
+      if (v.kind === 'moto' && v.mesh.userData?.motoSteerAssembly instanceof THREE.Object3D) {
+        const speedSteerScale = 1 - 0.58 * Math.min(1, absSpeed / 22);
+        v.mesh.userData.motoSteerAssembly.rotation.y = state.steerAngle * 0.36 * speedSteerScale;
+      }
 
       if (v.damageLevel > 0.35) {
         v.smokeTimer = (v.smokeTimer || 0) - dt;
@@ -4830,7 +5381,25 @@ export function createBaperRastaEngine(
       state.nearbyVehicle = null;
     }
 
-    // Update persistent tire skid marks & emit rear-wheel slip smoke on sharp high-speed turns
+    // Update persistent tire skid marks & pooled smoke/spray puffs (zero allocations)
+    for (let i = 0; i < SMOKE_POOL_SIZE; i++) {
+      const sm = smokePool[i];
+      if (!sm.mesh.visible) continue;
+      sm.life -= dt;
+      if (sm.life <= 0) {
+        sm.mesh.visible = false;
+        continue;
+      }
+      sm.mesh.position.x += sm.vx * dt;
+      sm.mesh.position.y += sm.vy * dt;
+      sm.mesh.position.z += scrollZ + sm.vz * dt;
+      sm.mesh.rotation.x += sm.rotX * dt;
+      sm.mesh.rotation.y += sm.rotY * dt;
+      sm.mesh.rotation.z += sm.rotZ * dt;
+      sm.mesh.scale.multiplyScalar(1 + sm.expand * dt);
+      sm.mat.opacity = Math.max(0, (sm.life / Math.max(0.01, sm.maxLife)) * sm.startOpacity);
+    }
+
     for (let i = 0; i < SKID_POOL_SIZE; i++) {
       const s = skidPool[i];
       if (!s.mesh.visible) continue;
@@ -4977,8 +5546,9 @@ export function createBaperRastaEngine(
     state.camLag += (targetLag - state.camLag) * Math.min(1, 5 * dt);
 
     state.distance += Math.abs(scrollZ);
-    if (roadAsphaltTex) roadAsphaltTex.offset.y += scrollZ * (10 / 320);
-    if (brickFootpathTex) brickFootpathTex.offset.y += scrollZ * (16 / 320);
+    if (roadAsphaltTex) roadAsphaltTex.offset.y += scrollZ * (10 / 420);
+    if (brickFootpathTex) brickFootpathTex.offset.y += scrollZ * (5 / 420);
+    if (brickFootpathTexR) brickFootpathTexR.offset.y += scrollZ * (5 / 420);
 
     streetPoles.forEach((p) => {
       p.position.z += scrollZ;
@@ -5151,8 +5721,11 @@ export function createBaperRastaEngine(
           : nightFactor > 0.35 || state.rainIntensity > 0.45
             ? 0xfef08a
             : 0xcbd5e1;
-      for (let i = 0; i < streetLampMats.length; i++) {
-        streetLampMats[i].color.setHex(lampHex);
+      if (lampHex !== lastLampHex) {
+        lastLampHex = lampHex;
+        for (let i = 0; i < streetLampMats.length; i++) {
+          streetLampMats[i].color.setHex(lampHex);
+        }
       }
     }
 
@@ -5161,19 +5734,19 @@ export function createBaperRastaEngine(
       _roadTintMix.copy(_roadDryTint).lerp(_roadWetTint, state.rainIntensity * 0.68);
       roadMeshMat.color.copy(_roadTintMix);
     }
-    if (state.rainIntensity > 0.3 && v && absSpeed > 5.5) {
+    if (state.rainIntensity > 0.35 && v && absSpeed > 7.5) {
       state.rainSplashTimer -= dt;
       if (state.rainSplashTimer <= 0) {
         const bFwdX = -Math.sin(state.playerHeading);
         const bFwdZ = -Math.cos(state.playerHeading);
         spawnExhaustOrDust(
           state.playerX - bFwdX * v.halfL,
-          0.16,
+          targetY + 0.16,
           -bFwdZ * v.halfL,
           0xdbeafe,
           0.18 + state.rainIntensity * 0.14
         );
-        state.rainSplashTimer = 0.08;
+        state.rainSplashTimer = 0.13;
       }
     }
 
@@ -5280,7 +5853,7 @@ export function createBaperRastaEngine(
         // Wave arm gently to flag down buses
         const limbs = wp.mesh.userData.limbs as AvatarLimbs | undefined;
         if (limbs) {
-          limbs.rightArm.rotation.x = -2.2 + Math.sin(performance.now() * 0.008 + i) * 0.3;
+          limbs.rightArm.rotation.x = 2.35 + Math.sin(performance.now() * 0.008 + i) * 0.28;
         }
 
         // Player driving ANY bus can also pick up waiting passengers by slowing down near them!
@@ -5353,7 +5926,7 @@ export function createBaperRastaEngine(
         }
       }
 
-      const groundY = Math.abs(wp.x) > ROAD_HALF_W ? 0.24 : 0;
+      const groundY = getSurfaceY(wp.x);
       wp.mesh.position.set(wp.x, groundY, wp.z);
 
       if (Math.abs(wp.z) > 195) {
@@ -5382,7 +5955,7 @@ export function createBaperRastaEngine(
         ca.mesh.rotation.y = Math.atan2(-dx, -dz);
       }
 
-      const targetGroundY = Math.abs(ca.x) > ROAD_HALF_W ? 0.24 : 0;
+      const targetGroundY = getSurfaceY(ca.x);
       ca.y += (targetGroundY - ca.y) * Math.min(1, 14 * dt);
 
       ca.walkPhase += ca.speed * 1.45 * dt;
@@ -5395,7 +5968,7 @@ export function createBaperRastaEngine(
         limbs.leftLeg.rotation.x = sw;
         limbs.rightLeg.rotation.x = -sw;
         limbs.leftArm.rotation.x = -sw * 0.75;
-        limbs.rightArm.rotation.x = -1.1 + sw * 0.5;
+        limbs.rightArm.rotation.x = 1.05 + sw * 0.45;
       }
 
       if (dist < 6.5) closeChasers++;
@@ -5420,7 +5993,7 @@ export function createBaperRastaEngine(
       const e = trafficEntities[i];
       if (e.hitCooldown > 0) e.hitCooldown -= dt;
 
-      const groundY = Math.abs(e.x) > ROAD_HALF_W ? 0.24 : 0;
+      const groundY = getSurfaceY(e.x);
 
       if (e.damaged) {
         e.x += e.vx * dt;
@@ -5460,10 +6033,10 @@ export function createBaperRastaEngine(
 
         e.heading += e.yawVel * dt;
         e.yawVel *= Math.exp(-3.4 * dt);
-        e.tiltZ += (e.targetTiltZ - e.tiltZ) * Math.min(1, 6.5 * dt);
+        e.tiltZ += (e.targetTiltZ - e.tiltZ) * Math.min(1, 7.5 * dt);
 
         const postTiltFloor =
-          (Math.abs(e.x) > ROAD_HALF_W ? 0.24 : 0) + Math.abs(Math.sin(e.tiltZ)) * (e.halfW * 0.88);
+          getSurfaceY(e.x) + Math.abs(Math.sin(e.tiltZ)) * (e.halfW * 0.88);
         if (e.y < postTiltFloor) e.y = postTiltFloor;
 
         e.mesh.position.set(e.x, e.y, e.z);
@@ -5475,6 +6048,9 @@ export function createBaperRastaEngine(
 
         // Animate dangling parts & rolling bent/wobbling wheels even after wrecking
         const eSpd = Math.hypot(e.vx, e.vz);
+        if (e.type === 'moto' && eSpd > 3.2 && grounded && Math.random() < dt * 14) {
+          spawnSparks(e.x, groundY + 0.12, e.z, 2);
+        }
         if (eSpd > 0.25 && Array.isArray(e.mesh.userData?.wheels)) {
           const wheelList = e.mesh.userData.wheels as THREE.Group[];
           const frontCount = wheelList.length <= 3 ? 1 : 2;
@@ -5578,7 +6154,7 @@ export function createBaperRastaEngine(
           nz,
           hitterMass: playerMass,
           targetMass: otherMass,
-          targetStrength: getVehicleStrength(e.type),
+          targetStrength: getVehicleStrength(getTrafficMaterialKey(e)),
           hitterIsHeavy: Boolean(v && v.isHeavy),
           targetIsHeavy,
           targetExistingDamage: e.damageLevel,
@@ -5628,8 +6204,12 @@ export function createBaperRastaEngine(
             e.vy = 0;
           }
 
-          if (e.type === 'moto' && assessE.effectiveSpeed > 5.2) {
-            e.targetTiltZ = sideSign * Math.PI * 0.46;
+          if (e.type === 'moto' && assessE.effectiveSpeed > 3.8) {
+            e.targetTiltZ = sideSign * 1.42;
+            e.mesh.children.forEach((ch) => {
+              if (ch.userData?.isRider) ch.visible = false;
+            });
+            spawnDebris(e.x, e.y + 1.1, e.z, 0x1e293b);
           } else if (e.type === 'cng' && assessE.effectiveSpeed > 14 && massRatio > 0.58) {
             e.targetTiltZ = sideSign * Math.PI * 0.44;
           }
@@ -5647,26 +6227,50 @@ export function createBaperRastaEngine(
         }
 
         if (v) {
-          const recoil = Math.min(0.85, otherRatio * 0.94);
-          state.velX -= relVx * recoil * 0.64;
-          state.velZ -= relVz * recoil * 0.64;
+          worldToLocalXZ(contactX, contactZ, state.playerX, 0, state.playerHeading, _locB);
+          worldDirToLocalXZ(-nx, -nz, state.playerHeading, _inB);
+
+          const recoil = Math.min(0.88, otherRatio * 0.95);
+          const jx = -relVx * recoil * 0.66;
+          const jz = -relVz * recoil * 0.66;
+          state.velX += jx;
+          state.velZ += jz;
           const fwdX = -Math.sin(state.playerHeading);
           const fwdZ = -Math.cos(state.playerHeading);
           state.speed = state.velX * fwdX + state.velZ * fwdZ;
 
-          state.pitchVel -= recoil * Math.min(0.95, assessP.effectiveSpeed * 0.038);
-          state.rollVel += sideSign * recoil * Math.min(0.72, assessP.effectiveSpeed * 0.026);
-          state.heaveVel -= recoil * Math.min(0.75, 0.15 + assessP.effectiveSpeed * 0.04);
+          // Angular yaw torque around vehicle center based on impact lever arm & momentum
+          const rx = contactX - state.playerX;
+          const rz = contactZ;
+          const torqueY = rz * jx - rx * jz;
+          const inertiaY = Math.max(
+            0.6,
+            playerMass * (v.halfW * v.halfW + v.halfL * v.halfL) * 0.44
+          );
+          state.yawVel += Math.max(-3.6, Math.min(3.6, (torqueY * playerMass) / inertiaY));
+
+          // Directional pitch, roll, heave & cockpit driver head-throw from local impact vector
+          const kick = recoil * Math.min(1.15, 0.16 + assessP.effectiveSpeed * 0.046);
+          state.pitchVel += (-_inB.z * 1.15 - 0.3) * kick;
+          state.rollVel += _inB.x * 1.25 * kick;
+          state.heaveVel -= Math.min(0.85, 0.15 + kick * 0.65);
+
+          const headKick = Math.min(1.4, (0.26 + assessP.severity * 1.1) * (0.45 + otherRatio * 0.85));
+          state.fpImpactVelX += Math.max(-1.6, Math.min(1.6, -_inB.x * headKick * 1.35));
+          state.fpImpactVelZ += Math.max(-1.8, Math.min(1.8, -_inB.z * headKick * 1.55));
+          state.fpImpactVelY += Math.max(-1.0, Math.min(1.0, -headKick * 0.55));
         }
 
         // Exact world-to-local impact point & inward direction on struck AI vehicle
         worldToLocalXZ(contactX, contactZ, e.x, e.z, e.heading, _locA);
         worldDirToLocalXZ(nx, nz, e.heading, _inA);
 
-        e.damageLevel = Math.min(1.0, e.damageLevel + assessE.severity * 0.48);
+        if (assessE.severity >= 0.10) {
+          e.damageLevel = Math.min(1.0, e.damageLevel + assessE.severity * 0.48);
+        }
         e.hitLocalX = _locA.x;
         e.hitLocalZ = _locA.z;
-        e.hitCooldown = 0.35;
+        e.hitCooldown = assessE.severity >= 0.14 || assessP.severity >= 0.14 ? 0.28 : 0.15;
 
         if (assessE.shouldScuff || assessE.shouldDent) {
           const resE = applyLocalVehicleDent(
@@ -5680,7 +6284,8 @@ export function createBaperRastaEngine(
             null,
             null,
             _inA.x,
-            _inA.z
+            _inA.z,
+            assessE.scrapeSeverity
           );
           handleImpactDamageResult(
             resE,
@@ -5696,9 +6301,9 @@ export function createBaperRastaEngine(
         }
 
         if (v && (assessP.shouldScuff || assessP.shouldDent)) {
-          worldToLocalXZ(contactX, contactZ, state.playerX, 0, state.playerHeading, _locB);
-          worldDirToLocalXZ(-nx, -nz, state.playerHeading, _inB);
-          v.damageLevel = Math.min(1.0, (v.damageLevel || 0) + assessP.severity * 0.55);
+          if (assessP.severity >= 0.10) {
+            v.damageLevel = Math.min(1.0, (v.damageLevel || 0) + assessP.severity * 0.55);
+          }
           const resP = applyLocalVehicleDent(
             v.mesh,
             _locB.x,
@@ -5710,7 +6315,8 @@ export function createBaperRastaEngine(
             playerGroup,
             headlightBeam,
             _inB.x,
-            _inB.z
+            _inB.z,
+            assessP.scrapeSeverity
           );
           handleImpactDamageResult(
             resP,
@@ -5726,7 +6332,7 @@ export function createBaperRastaEngine(
         }
 
         const peakSev = Math.max(assessE.severity, assessP.severity);
-        if (peakSev >= 0.13) {
+        if (peakSev >= 0.22) {
           spawnSparks(contactX, 0.9, contactZ, Math.round(3 + peakSev * 11));
           spawnDebris(contactX, 0.85, contactZ, 0x475569);
           spawnExhaustOrDust(contactX, 1.0, contactZ, 0x334155, 0.22 + peakSev * 0.2);
@@ -5737,7 +6343,7 @@ export function createBaperRastaEngine(
 
         // Shattered glass bursts & scatters across the road ONLY on genuine crashes!
         if ((e.type !== 'moto' && assessE.shouldShatterGlass) || assessP.shouldShatterGlass) {
-          const glassCount = Math.round(6 + peakSev * 10);
+          const glassCount = Math.round(4 + peakSev * 6);
           spawnGlassShards(contactX, 1.05, contactZ, glassCount);
           AudioFX.playGlassShatter();
         }
@@ -5745,7 +6351,7 @@ export function createBaperRastaEngine(
         state.shakeTimer = Math.min(0.38, 0.08 + peakSev * 0.24);
         state.shakeAmp = Math.min(0.55, (0.04 + peakSev * 0.38) * (0.55 + otherRatio));
 
-        if (!e.scored && (assessE.shouldWreckAI || assessE.severity >= 0.16)) {
+        if (!e.scored && (assessE.shouldWreckAI || assessE.severity >= 0.24)) {
           e.scored = true;
           const wrongMult = isDrivingWrongWay() ? 1.5 : 1.0;
           const baseVal = e.lethal ? 15000 : e.value;
@@ -5763,6 +6369,11 @@ export function createBaperRastaEngine(
 
           // Only witness pedestrians + disembarking passengers chase!
           triggerAccidentWitnessesAndPassengers(e, contactX, contactZ);
+        }
+
+        // Heavy motorcycle crash knocks rider off onto foot beside the downed bike
+        if (v && v.kind === 'moto' && assessP.severity >= 0.48 && !state.boardingAnim) {
+          finishExitVehicle(v, false, sideSign);
         }
       } else if (e.lethal && !e.damaged && !e.nearMissed && dz < e.halfL + 1.4 && dx < e.halfW + 2.2) {
         e.nearMissed = true;
@@ -5833,7 +6444,7 @@ export function createBaperRastaEngine(
           d.mesh.rotation.y += d.rotY * dt;
           d.mesh.rotation.z += d.rotZ * dt;
 
-          const floorY = (Math.abs(d.mesh.position.x) > ROAD_HALF_W ? 0.24 : 0) + 0.035;
+          const floorY = getSurfaceY(d.mesh.position.x) + 0.035;
           if (d.mesh.position.y <= floorY) {
             d.mesh.position.y = floorY;
             if (d.vy < -3.2) {
@@ -5850,9 +6461,13 @@ export function createBaperRastaEngine(
               d.mesh.rotation.z = Math.random() * Math.PI * 2;
             }
           }
-        } else if (d.life < 1.5) {
-          const mat = d.mesh.material as THREE.MeshBasicMaterial;
-          if (mat) mat.opacity = Math.max(0, (d.life / 1.5) * 0.85);
+        } else if (d.life < 0.8) {
+          if (d.mesh.userData?.sharedMat) {
+            d.mesh.scale.multiplyScalar(0.92);
+          } else {
+            const mat = d.mesh.material as THREE.MeshBasicMaterial;
+            if (mat) mat.opacity = Math.max(0, (d.life / 0.8) * 0.85);
+          }
         }
       } else if (d.isSpark) {
         d.mesh.position.x += d.vx * dt;
@@ -5871,9 +6486,11 @@ export function createBaperRastaEngine(
 
       if (d.life <= 0 || Math.abs(d.mesh.position.z) > 195) {
         scene.remove(d.mesh);
-        const mat = d.mesh.material;
-        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-        else mat.dispose();
+        if (!d.mesh.userData?.sharedMat) {
+          const mat = d.mesh.material;
+          if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+          else mat.dispose();
+        }
         debrisParticles.splice(i, 1);
       }
     }
@@ -5897,32 +6514,40 @@ export function createBaperRastaEngine(
 
     const nowMs = performance.now();
     const nowSec = nowMs * 0.001;
-    const recenterDelayMs = isFirstPerson ? 6500 : 4500;
+
+    // Gentle yaw-only auto-centering in Third-Person only while actively cruising forward;
+    // preserve user's chosen camera elevation (orbitPitch) and keep First-Person head-look steady.
     if (
+      !isFirstPerson &&
       !state.orbitDragging &&
+      !state.lookBackHeld &&
       state.mode === 'PLAYING' &&
-      Math.abs(state.speed) > 1.2 &&
-      nowMs - state.lastCamInputTime > recenterDelayMs
+      state.speed > 5.2 &&
+      nowMs - state.lastCamInputTime > 5500
     ) {
       let yawErr = -state.orbitYaw;
       while (yawErr > Math.PI) yawErr -= Math.PI * 2;
       while (yawErr < -Math.PI) yawErr += Math.PI * 2;
-      const recenterLerp = 1 - Math.exp(-2.8 * safeDt);
+      const recenterLerp = 1 - Math.exp(-2.4 * safeDt);
       state.orbitYaw += yawErr * recenterLerp;
-      state.orbitPitch += (0 - state.orbitPitch) * recenterLerp;
     }
 
-    // Smooth 360-degree angular & zoom interpolation
+    // Crisp 1:1 tracking while actively dragging; silky settle once released
+    const camSmoothRate = state.orbitDragging ? 38 : 16;
+    const camSmoothLerp = 1 - Math.exp(-camSmoothRate * safeDt);
+
     let orbitYawDiff = state.orbitYaw - state.smoothOrbitYaw;
     while (orbitYawDiff > Math.PI) orbitYawDiff -= Math.PI * 2;
     while (orbitYawDiff < -Math.PI) orbitYawDiff += Math.PI * 2;
-    const camSmoothLerp = 1 - Math.exp(-15 * safeDt);
     state.smoothOrbitYaw += orbitYawDiff * camSmoothLerp;
     while (state.smoothOrbitYaw > Math.PI) state.smoothOrbitYaw -= Math.PI * 2;
     while (state.smoothOrbitYaw < -Math.PI) state.smoothOrbitYaw += Math.PI * 2;
     state.smoothOrbitPitch += (state.orbitPitch - state.smoothOrbitPitch) * camSmoothLerp;
-    state.smoothCamZoom += (state.camZoom - state.smoothCamZoom) * (1 - Math.exp(-12 * safeDt));
-    state.smoothFpZoom += (state.fpZoom - state.smoothFpZoom) * (1 - Math.exp(-12 * safeDt));
+    state.smoothCamZoom += (state.camZoom - state.smoothCamZoom) * (1 - Math.exp(-14 * safeDt));
+    state.smoothFpZoom += (state.fpZoom - state.smoothFpZoom) * (1 - Math.exp(-14 * safeDt));
+
+    const targetLookBack = state.lookBackHeld ? Math.PI : 0;
+    state.smoothLookBackYaw += (targetLookBack - state.smoothLookBackYaw) * (1 - Math.exp(-20 * safeDt));
 
     const shakeX = state.shakeTimer > 0 ? (Math.random() - 0.5) * state.shakeAmp : 0;
     const shakeY = state.shakeTimer > 0 ? (Math.random() - 0.5) * state.shakeAmp : 0;
@@ -5930,7 +6555,6 @@ export function createBaperRastaEngine(
     if (isFirstPerson && v) {
       // Hide exterior shell so zero polygons clip or Z-fight with the interior camera!
       v.mesh.visible = false;
-      const speedRatio = Math.abs(state.speed) / (v.maxSpeed || 24);
       const cockpitPitch = state.pitch * 0.8;
       const cockpitRoll = v.kind === 'moto' ? state.roll * 0.82 : state.roll * 0.68;
       const cockpitY = v.mesh.position.y;
@@ -5949,7 +6573,7 @@ export function createBaperRastaEngine(
         cockpitPitch,
         cockpitRoll,
         state.steerAngle,
-        speedRatio,
+        Math.abs(state.speed) / (v.maxSpeed || 24),
         state.rainIntensity,
         safeDt,
         v.passengerCount,
@@ -5963,15 +6587,15 @@ export function createBaperRastaEngine(
       const activeSeat = rig?.seats[seatIdx];
       const isDriver = Boolean(!activeSeat || activeSeat.isDriver);
 
-      // Maintain wide natural horizontal FOV (~96°+) + smooth user zoom in/out
+      // Maintain wide natural horizontal FOV (~96°+) + distortion-free user zoom
       const minHorizRad = (96 * Math.PI) / 180;
       const aspectFov =
         (2 * Math.atan(Math.tan(minHorizRad * 0.5) / Math.max(0.48, camera.aspect)) * 180) /
         Math.PI;
       const baseFpFov =
-        Math.max(68, Math.min(86, aspectFov)) + Math.min(3.5, Math.abs(state.speed) * 0.24);
-      const targetFov = Math.max(34, Math.min(96, baseFpFov / state.smoothFpZoom));
-      const fovLerp = 1 - Math.exp(-6.5 * safeDt);
+        Math.max(66, Math.min(84, aspectFov)) + Math.min(3.5, Math.abs(state.speed) * 0.22);
+      const targetFov = Math.max(38, Math.min(90, baseFpFov / state.smoothFpZoom));
+      const fovLerp = 1 - Math.exp(-7 * safeDt);
       const nextFov = camera.fov + (targetFov - camera.fov) * fovLerp;
       if (Math.abs(nextFov - camera.fov) > 0.08) {
         camera.fov = nextFov;
@@ -5986,7 +6610,7 @@ export function createBaperRastaEngine(
         const baseLookY = activeSeat ? activeSeat.lookLocal[1] : rig.lookLocal.y;
         const baseLookZ = activeSeat ? activeSeat.lookLocal[2] : rig.lookLocal.z;
 
-        // Smooth frame-rate-independent head dynamics (zero jitter, natural look-into-turn)
+        // Smooth frame-rate-independent head dynamics + momentum head-throw spring on crash impacts
         const targetHeadYaw = isDriver
           ? state.steerAngle * (v.isHeavy ? 0.08 : 0.11) * Math.min(1, Math.abs(state.speed) / 4.5)
           : 0;
@@ -5995,15 +6619,23 @@ export function createBaperRastaEngine(
         state.fpHeadYaw += (targetHeadYaw - state.fpHeadYaw) * headLerp;
         state.fpHeadSway += (targetHeadSway - state.fpHeadSway) * headLerp;
 
+        const fpStiff = 78;
+        const fpDamp = 13.5;
+        state.fpImpactVelX += (-state.fpImpactX * fpStiff - state.fpImpactVelX * fpDamp) * safeDt;
+        state.fpImpactVelY += (-state.fpImpactY * fpStiff - state.fpImpactVelY * fpDamp) * safeDt;
+        state.fpImpactVelZ += (-state.fpImpactZ * fpStiff - state.fpImpactVelZ * fpDamp) * safeDt;
+        state.fpImpactX = Math.max(-0.22, Math.min(0.22, state.fpImpactX + state.fpImpactVelX * safeDt));
+        state.fpImpactY = Math.max(-0.14, Math.min(0.14, state.fpImpactY + state.fpImpactVelY * safeDt));
+        state.fpImpactZ = Math.max(-0.24, Math.min(0.24, state.fpImpactZ + state.fpImpactVelZ * safeDt));
+
         const camRoll = v.kind === 'moto' ? cockpitRoll * 0.78 : cockpitRoll * 0.62;
         _fpEuler.set(cockpitPitch, state.playerHeading, camRoll, 'YXZ');
         _fpQuat.setFromEuler(_fpEuler);
 
-        // Apply user-customized seat position offset (X: left/right, Y: up/down, Z: forward/back)
         _fpSeatVec.set(
-          baseEyeX + state.seatOffset.x + state.fpHeadSway,
-          baseEyeY + state.seatOffset.y,
-          baseEyeZ + state.seatOffset.z
+          baseEyeX + state.seatOffset.x + state.fpHeadSway + state.fpImpactX,
+          baseEyeY + state.seatOffset.y + state.fpImpactY,
+          baseEyeZ + state.seatOffset.z + state.fpImpactZ
         );
 
         _fpEye.copy(_fpSeatVec).applyQuaternion(_fpQuat);
@@ -6011,10 +6643,28 @@ export function createBaperRastaEngine(
         _fpEye.y += cockpitY + shakeY * 0.2;
         _fpEye.z += v.mesh.position.z;
 
-        // Full 360-degree head-look orbit inside cockpit around customized seat eye position
-        _fpRelLook.set(baseLookX - baseEyeX, baseLookY - baseEyeY, baseLookZ - baseEyeZ);
-        const clampedOrbitPitch = Math.max(-0.62, Math.min(0.68, -state.smoothOrbitPitch));
-        _fpLookEuler.set(clampedOrbitPitch, state.smoothOrbitYaw + state.fpHeadYaw, 0, 'YXZ');
+        // Level-horizon 360-degree cockpit head-look: keep natural windshield/hood gaze when looking ahead,
+        // and transition smoothly to a level eye horizon when glancing sideways or backward!
+        const dxLook = baseLookX - baseEyeX;
+        const dyLook = baseLookY - baseEyeY;
+        const dzLook = baseLookZ - baseEyeZ;
+        const horizLookLen = Math.max(0.1, Math.hypot(dxLook, dzLook));
+        const basePitch = Math.atan2(dyLook, horizLookLen);
+        const baseYaw = Math.atan2(-dxLook, Math.max(0.1, -dzLook));
+
+        let headOrbitYaw = state.smoothOrbitYaw + state.smoothLookBackYaw;
+        while (headOrbitYaw > Math.PI) headOrbitYaw -= Math.PI * 2;
+        while (headOrbitYaw < -Math.PI) headOrbitYaw += Math.PI * 2;
+
+        const centerBias = Math.max(0, Math.cos(Math.min(Math.PI * 0.5, Math.abs(headOrbitYaw) * 1.15)));
+        const clampedOrbitPitch = Math.max(-0.68, Math.min(0.72, -state.smoothOrbitPitch));
+        _fpRelLook.set(0, 0, -12);
+        _fpLookEuler.set(
+          clampedOrbitPitch + basePitch * centerBias,
+          headOrbitYaw + (state.fpHeadYaw + baseYaw) * centerBias,
+          0,
+          'YXZ'
+        );
         _fpLookQuat.setFromEuler(_fpLookEuler);
         _fpRelLook.applyQuaternion(_fpLookQuat);
 
@@ -6031,97 +6681,118 @@ export function createBaperRastaEngine(
       }
     }
 
-    // Third-person or On-Foot camera (full smooth 360 spherical orbit + zoom in/out)
+    // Third-person or On-Foot camera (true vehicle-centered spherical 360 orbit + zoom)
+    const fpDecay = Math.exp(-8 * safeDt);
+    state.fpImpactX *= fpDecay;
+    state.fpImpactY *= fpDecay;
+    state.fpImpactZ *= fpDecay;
+    state.fpImpactVelX *= fpDecay;
+    state.fpImpactVelY *= fpDecay;
+    state.fpImpactVelZ *= fpDecay;
     camera.up.set(0, 1, 0);
     if (v) v.mesh.visible = true;
     else playerAvatar.visible = !isFirstPerson;
     cockpitManager.sync(false, null, 0, 0, 0, 0, 0, 0, 0, 0, 0, safeDt);
 
-    let baseY = v ? v.camY : 3.4;
-    let baseDist = v ? v.camDist + state.camLag : 5.6;
-    let lookDist = v && v.isHeavy ? 18 : 14;
-
-    if (state.camMode === 1) {
-      baseY = v ? v.camY * 1.42 : 5.2;
-      baseDist = v ? v.camDist * 1.45 + state.camLag : 8.5;
-      lookDist = 20;
-    } else if (isFirstPerson && !v) {
-      // First-person walking on foot
-      baseY = 1.68;
-      baseDist = -0.15;
-      lookDist = 20;
-    }
-
     const portraitFovBoost = camera.aspect < 0.85 ? Math.min(11, (0.85 - camera.aspect) * 26) : 0;
-    const targetFov = 58 + portraitFovBoost + Math.min(11, Math.abs(state.speed) * 0.58);
+    const targetFov = 58 + portraitFovBoost + Math.min(10, Math.abs(state.speed) * 0.52);
     if (Math.abs(camera.fov - targetFov) > 0.05) {
-      camera.fov += (targetFov - camera.fov) * Math.min(1, 5 * safeDt);
+      camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-6 * safeDt));
       camera.updateProjectionMatrix();
     }
 
     let diff = state.playerHeading - state.camHeading;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    const followStiffness = isFirstPerson ? 16 : v && v.isHeavy ? 4.8 : 6.2;
-    state.camHeading += diff * Math.min(1, followStiffness * safeDt);
+    const baseFollow = isFirstPerson ? 20 : !v ? 22 : v.isHeavy ? 5.4 : 7.2;
+    const followStiffness = !v ? baseFollow : state.orbitDragging ? baseFollow * 0.35 : baseFollow;
+    state.camHeading += diff * (1 - Math.exp(-followStiffness * safeDt));
 
-    const totalYaw = state.camHeading + state.smoothOrbitYaw;
-    const fwdX = -Math.sin(totalYaw);
-    const fwdZ = -Math.cos(totalYaw);
-    const backX = Math.sin(totalYaw);
-    const backZ = Math.cos(totalYaw);
+    let totalOrbitYaw = state.smoothOrbitYaw + state.smoothLookBackYaw;
+    while (totalOrbitYaw > Math.PI) totalOrbitYaw -= Math.PI * 2;
+    while (totalOrbitYaw < -Math.PI) totalOrbitYaw += Math.PI * 2;
 
     if (isFirstPerson && !v) {
-      const camX = state.playerX + backX * baseDist + shakeX;
-      const camY = Math.max(1.2, baseY + state.smoothOrbitPitch * 1.2 + shakeY);
-      const camZ = backZ * baseDist;
-      camera.position.set(camX, camY, camZ);
+      // First-person walking on foot: steady eye height + natural pitch/yaw look ray
+      const eyeY = playerAvatar.position.y + 1.66;
+      const yaw = state.camHeading + totalOrbitYaw;
+      const pitch = Math.max(-0.68, Math.min(0.72, -state.smoothOrbitPitch));
+      const lookDist = 18;
+      const cosP = Math.cos(pitch);
+      const fwdX = -Math.sin(yaw) * cosP;
+      const fwdY = Math.sin(pitch);
+      const fwdZ = -Math.cos(yaw) * cosP;
+
+      camera.position.set(
+        state.playerX + Math.sin(yaw) * 0.1 + shakeX,
+        eyeY + shakeY,
+        Math.cos(yaw) * 0.1
+      );
       camera.lookAt(
         state.playerX + fwdX * lookDist,
-        1.62 - state.smoothOrbitPitch * 1.2,
+        eyeY + fwdY * lookDist,
         fwdZ * lookDist
       );
       return;
     }
 
+    // Vehicle-centered spherical Third-Person chase + full 360 orbit camera
+    const isFarCam = state.camMode === 1;
+    const basePitch = !v ? (isFarCam ? 0.25 : 0.18) : isFarCam ? 0.28 : 0.22;
+    const pitch = Math.max(0.03, Math.min(1.16, basePitch + state.smoothOrbitPitch));
+    const baseDist = v
+      ? (isFarCam ? v.camDist * 1.32 : v.camDist * 0.92) + state.camLag
+      : isFarCam
+        ? 5.8
+        : 4.0;
     const zoomDist = baseDist * state.smoothCamZoom;
-    const pitchElev = Math.max(-0.22, Math.min(1.05, state.smoothOrbitPitch));
-    const horizDist = Math.cos(pitchElev * 0.68) * zoomDist;
-    const vertArc = Math.sin(pitchElev * 0.68) * zoomDist * 0.95;
 
-    const camX = state.playerX + backX * horizDist + shakeX;
-    const camY = Math.max(0.75, baseY * (0.42 + 0.58 * state.smoothCamZoom) + vertArc + shakeY);
-    const camZ = backZ * horizDist;
+    const absOrbit = Math.abs(totalOrbitYaw);
+    const orbitForwardFade = Math.max(0, Math.cos(Math.min(Math.PI * 0.5, absOrbit * 1.35)));
+    const forwardLead =
+      (v ? (v.isHeavy ? 2.3 : 1.65) : 0.72) * orbitForwardFade * Math.min(1, state.smoothCamZoom);
+    const carFwdX = -Math.sin(state.camHeading);
+    const carFwdZ = -Math.cos(state.camHeading);
 
-    // Blend look target smoothly onto vehicle center when orbiting 360 or zooming in close
-    const absOrbit = Math.abs(state.smoothOrbitYaw);
-    const orbitFocusFade = Math.max(0, 1 - absOrbit / 0.85);
-    const closeZoomFade = state.smoothCamZoom < 0.9 ? Math.max(0, 1 - (0.9 - state.smoothCamZoom) * 1.5) : 1;
-    const roadLookBlend = orbitFocusFade * closeZoomFade;
-    const focusY = v ? (v.isHeavy ? 1.65 : 0.98) : 1.2;
+    const focusY = v ? (v.isHeavy ? 1.55 : v.kind === 'rickshaw' ? 1.05 : 0.95) : 1.32;
+    const targetX = state.playerX + carFwdX * forwardLead;
+    const targetY = focusY + 0.16 * orbitForwardFade;
+    const targetZ = carFwdZ * forwardLead;
+
+    const totalYaw = state.camHeading + totalOrbitYaw;
+    const horizDist = Math.cos(pitch) * zoomDist;
+    const camX = targetX + Math.sin(totalYaw) * horizDist + shakeX;
+    const camY = Math.max(0.65, targetY + Math.sin(pitch) * zoomDist + shakeY);
+    const camZ = targetZ + Math.cos(totalYaw) * horizDist;
 
     camera.position.set(camX, camY, camZ);
-    camera.lookAt(
-      state.playerX + fwdX * lookDist * roadLookBlend,
-      focusY + (1.6 - state.smoothOrbitPitch * 1.1 - focusY) * roadLookBlend,
-      fwdZ * lookDist * roadLookBlend
-    );
+    camera.lookAt(targetX, targetY, targetZ);
   }
 
-  // Event listeners (360 drag, wheel & pinch zoom, double-tap reset)
+  // Event listeners (responsive 360 drag, pinch handoff, wheel zoom, double-tap reset, R/B keys)
   const canvas = renderer.domElement;
   let lastTapTime = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
   const activePointers = new Map<number, { x: number; y: number }>();
   let lastPinchDist = 0;
 
   function applyZoomStep(scaleFactor: number): void {
     const isFp = state.camMode === 2 && state.mode !== 'MENU' && Boolean(state.activeVehicle);
     if (isFp) {
-      state.fpZoom = Math.max(0.82, Math.min(1.85, state.fpZoom * scaleFactor));
+      state.fpZoom = Math.max(0.88, Math.min(1.65, state.fpZoom * scaleFactor));
     } else {
-      state.camZoom = Math.max(0.42, Math.min(2.35, state.camZoom * scaleFactor));
+      state.camZoom = Math.max(0.45, Math.min(2.1, state.camZoom * scaleFactor));
     }
     state.lastCamInputTime = performance.now();
+    emitHud(false);
+  }
+
+  function clearAllPointers(): void {
+    activePointers.clear();
+    lastPinchDist = 0;
+    state.orbitDragging = false;
+    state.orbitPointerId = null;
   }
 
   const onCanvasContextMenu = (e: Event) => e.preventDefault();
@@ -6134,7 +6805,7 @@ export function createBaperRastaEngine(
       // ignore
     }
 
-    if (activePointers.size === 2) {
+    if (activePointers.size >= 2) {
       const pts = Array.from(activePointers.values());
       lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
       state.orbitDragging = false;
@@ -6142,15 +6813,18 @@ export function createBaperRastaEngine(
       return;
     }
 
-    if (state.orbitPointerId !== null) return;
     const now = performance.now();
-    if (now - lastTapTime < 280) {
-      state.orbitYaw = 0;
-      state.orbitPitch = 0;
-      state.camZoom = 1;
-      state.fpZoom = 1;
+    const tapDist = Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY);
+    if (now - lastTapTime < 280 && tapDist < 36 && state.dragTotalDist < 12) {
+      resetCameraView();
+      lastTapTime = 0;
+    } else {
+      lastTapTime = now;
+      lastTapX = e.clientX;
+      lastTapY = e.clientY;
     }
-    lastTapTime = now;
+
+    state.dragTotalDist = 0;
     state.orbitDragging = true;
     state.orbitPointerId = e.pointerId;
     state.lastMouseX = e.clientX;
@@ -6158,10 +6832,14 @@ export function createBaperRastaEngine(
     state.lastCamInputTime = now;
   };
   const onPointerMove = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.buttons === 0 && state.orbitDragging) {
+      clearAllPointers();
+      return;
+    }
     if (activePointers.has(e.pointerId)) {
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     }
-    if (activePointers.size === 2) {
+    if (activePointers.size >= 2) {
       e.preventDefault();
       const pts = Array.from(activePointers.values());
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
@@ -6179,18 +6857,66 @@ export function createBaperRastaEngine(
     const dy = e.clientY - state.lastMouseY;
     state.lastMouseX = e.clientX;
     state.lastMouseY = e.clientY;
+    state.dragTotalDist += Math.hypot(dx, dy);
     state.lastCamInputTime = performance.now();
-    state.orbitYaw -= dx * 0.0085;
-    if (state.orbitYaw > Math.PI) state.orbitYaw -= Math.PI * 2;
-    if (state.orbitYaw < -Math.PI) state.orbitYaw += Math.PI * 2;
-    state.orbitPitch = Math.max(-0.35, Math.min(1.05, state.orbitPitch + dy * 0.0065));
+
+    const isFp = state.camMode === 2 && state.mode !== 'MENU';
+    const isOnFootLook = !state.activeVehicle && state.mode === 'PLAYING';
+    if (isOnFootLook) {
+      // Ark-Mobile style right-side drag: turns player movement & facing direction directly!
+      const yawSens = isFp ? 0.0062 / Math.max(0.85, state.fpZoom) : 0.0068;
+      state.playerHeading -= dx * yawSens;
+      if (state.playerHeading > Math.PI) state.playerHeading -= Math.PI * 2;
+      if (state.playerHeading < -Math.PI) state.playerHeading += Math.PI * 2;
+      state.orbitYaw = 0;
+      state.smoothOrbitYaw = 0;
+      if (isFp) {
+        state.orbitPitch = Math.max(-0.72, Math.min(0.68, state.orbitPitch + dy * yawSens * 0.9));
+      } else {
+        const basePitch = state.camMode === 1 ? 0.25 : 0.18;
+        state.orbitPitch = Math.max(
+          0.03 - basePitch,
+          Math.min(1.08 - basePitch, state.orbitPitch + dy * 0.0056)
+        );
+      }
+    } else if (isFp) {
+      const sens = 0.0062 / Math.max(0.85, state.fpZoom);
+      state.orbitYaw -= dx * sens;
+      if (state.orbitYaw > Math.PI) state.orbitYaw -= Math.PI * 2;
+      if (state.orbitYaw < -Math.PI) state.orbitYaw += Math.PI * 2;
+      // Direct deadzone-free clamp matching render pitch bounds [-0.68, +0.72]
+      state.orbitPitch = Math.max(-0.72, Math.min(0.68, state.orbitPitch + dy * sens * 0.9));
+    } else {
+      state.orbitYaw -= dx * 0.0075;
+      if (state.orbitYaw > Math.PI) state.orbitYaw -= Math.PI * 2;
+      if (state.orbitYaw < -Math.PI) state.orbitYaw += Math.PI * 2;
+      const basePitch = state.camMode === 1 ? 0.28 : 0.22;
+      state.orbitPitch = Math.max(
+        0.03 - basePitch,
+        Math.min(1.16 - basePitch, state.orbitPitch + dy * 0.0058)
+      );
+    }
   };
   const onPointerEnd = (e: PointerEvent) => {
     activePointers.delete(e.pointerId);
     if (activePointers.size < 2) {
       lastPinchDist = 0;
     }
-    if (e.pointerId !== state.orbitPointerId) return;
+    // Seamless handoff from 2-finger pinch back to 1-finger orbit drag
+    if (activePointers.size === 1) {
+      const next = activePointers.entries().next().value as
+        | [number, { x: number; y: number }]
+        | undefined;
+      if (next) {
+        state.orbitDragging = true;
+        state.orbitPointerId = next[0];
+        state.lastMouseX = next[1].x;
+        state.lastMouseY = next[1].y;
+        state.lastCamInputTime = performance.now();
+        return;
+      }
+    }
+    if (e.pointerId !== state.orbitPointerId && activePointers.size > 0) return;
     state.orbitDragging = false;
     state.orbitPointerId = null;
     state.lastCamInputTime = performance.now();
@@ -6202,6 +6928,10 @@ export function createBaperRastaEngine(
     const step = Math.exp(delta * 0.0014);
     applyZoomStep(isFp ? 1 / step : step);
   };
+  const onWindowBlur = () => {
+    clearAllPointers();
+    state.lookBackHeld = false;
+  };
 
   canvas.addEventListener('contextmenu', onCanvasContextMenu);
   canvas.addEventListener('pointerdown', onPointerDown);
@@ -6210,6 +6940,7 @@ export function createBaperRastaEngine(
   canvas.addEventListener('pointercancel', onPointerEnd);
   canvas.addEventListener('lostpointercapture', onPointerEnd);
   canvas.addEventListener('wheel', onWheel, { passive: false });
+  window.addEventListener('blur', onWindowBlur);
 
   const onContextLost = (e: Event) => {
     e.preventDefault();
@@ -6250,13 +6981,11 @@ export function createBaperRastaEngine(
     if (k === 't') cycleTimeWeather();
     if (k === 'p') togglePause();
     if (k === 'o') toggleVehicleDoor();
+    if (k === 'b') state.lookBackHeld = true;
     if (k === '=' || k === '+') applyZoomStep(state.camMode === 2 ? 1.12 : 0.88);
     if (k === '-' || k === '_') applyZoomStep(state.camMode === 2 ? 0.89 : 1.14);
-    if (k === '0') {
-      state.orbitYaw = 0;
-      state.orbitPitch = 0;
-      state.camZoom = 1;
-      state.fpZoom = 1;
+    if (k === '0' || k === 'r') {
+      resetCameraView();
     }
     if ((k === '[' || k === ']') && state.activeVehicle && state.mode === 'PLAYING') {
       const seats = cockpitManager.getSeats(state.activeVehicle.kind);
@@ -6279,6 +7008,7 @@ export function createBaperRastaEngine(
     if (k === 'arrowup' || k === 'w') state.keys.gas = false;
     if (k === 'arrowdown' || k === 's') state.keys.brake = false;
     if (e.key === 'Shift') state.keys.boost = false;
+    if (k === 'b') state.lookBackHeld = false;
   };
 
   window.addEventListener('keydown', onKeyDown);
@@ -6348,6 +7078,8 @@ export function createBaperRastaEngine(
     toggleEnterExitVehicle,
     triggerSoundBomb,
     cycleCameraMode,
+    resetCameraView,
+    setLookBack,
     cycleTimeWeather,
     toggleSound,
     setKeyControl,
@@ -6366,6 +7098,7 @@ export function createBaperRastaEngine(
 
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
+      window.removeEventListener('blur', onWindowBlur);
       resizeObserver?.disconnect();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -6383,6 +7116,12 @@ export function createBaperRastaEngine(
       rainGeo.dispose();
       rainMat.dispose();
       sharedSmokeGeo.dispose();
+      sharedDebrisGeo.dispose();
+      sharedDebrisMats.forEach((m) => m.dispose());
+      sharedShardGeo.dispose();
+      sharedShardMats.forEach((m) => m.dispose());
+      sharedSparkGeo.dispose();
+      sharedSparkMats.forEach((m) => m.dispose());
       skidGeo.dispose();
       skidPool.forEach((s) => s.mat.dispose());
       activeVehicleBeam.geometry.dispose();

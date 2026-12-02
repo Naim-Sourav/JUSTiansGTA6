@@ -9,6 +9,9 @@ export interface AnalogControls {
   gas: number;
   brake: number;
   boost: boolean;
+  footX?: number;
+  footY?: number;
+  footSprint?: boolean;
 }
 
 export type VehicleKind =
@@ -281,6 +284,7 @@ export interface HudSnapshot {
   hasDoor: boolean;
   gear: number;
   rpm: number;
+  camAdjusted: boolean;
 }
 
 export interface ToastMessage {
