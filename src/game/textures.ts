@@ -29,58 +29,132 @@ function finalizeColorTexture(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 
 }
 
 export function createPatchedAsphaltTexture(): THREE.CanvasTexture {
+  const W = 1024;
+  const H = 1024;
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
+  c.width = W;
+  c.height = H;
   const ctx = c.getContext('2d')!;
 
-  // Sun-bleached dusty grey Shadhinota Shorok asphalt
-  ctx.fillStyle = '#737470';
-  ctx.fillRect(0, 0, 512, 512);
+  let seed = 4918273 >>> 0;
+  const rand = (): number => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
 
-  // Subtle dusty beige-tan sandy edges bordering the asphalt
-  const leftDust = ctx.createLinearGradient(0, 0, 34, 0);
-  leftDust.addColorStop(0, '#b5a58b');
-  leftDust.addColorStop(0.55, 'rgba(176, 160, 134, 0.45)');
-  leftDust.addColorStop(1, 'rgba(115, 116, 112, 0)');
-  ctx.fillStyle = leftDust;
-  ctx.fillRect(0, 0, 34, 512);
+  // Clean sun-bleached Shadhinota Shorok stone-chip asphalt (uniform dusty warm grey, no blotches)
+  ctx.fillStyle = '#6b6c68';
+  ctx.fillRect(0, 0, W, H);
 
-  const rightDust = ctx.createLinearGradient(512, 0, 478, 0);
-  rightDust.addColorStop(0, '#b5a58b');
-  rightDust.addColorStop(0.55, 'rgba(176, 160, 134, 0.45)');
-  rightDust.addColorStop(1, 'rgba(115, 116, 112, 0)');
-  ctx.fillStyle = rightDust;
-  ctx.fillRect(478, 0, 34, 512);
+  // Subtle natural transverse tone variation
+  const crownGrad = ctx.createLinearGradient(0, 0, W, 0);
+  crownGrad.addColorStop(0, '#7a766d');
+  crownGrad.addColorStop(0.06, '#6e6f6b');
+  crownGrad.addColorStop(0.5, '#666764');
+  crownGrad.addColorStop(0.94, '#6e6f6b');
+  crownGrad.addColorStop(1, '#7a766d');
+  ctx.fillStyle = crownGrad;
+  ctx.fillRect(0, 0, W, H);
 
-  // Subtle longitudinal tire wear tracks along the 2 lanes
-  ctx.fillStyle = 'rgba(68, 70, 68, 0.24)';
-  ctx.fillRect(88, 0, 98, 512);
-  ctx.fillRect(326, 0, 98, 512);
+  // Very gentle feathered longitudinal wheel-path sheen (no harsh blotches)
+  const drawLaneWear = (centerX: number, halfWidth: number, peakAlpha: number) => {
+    const g = ctx.createLinearGradient(centerX - halfWidth, 0, centerX + halfWidth, 0);
+    g.addColorStop(0, 'rgba(72, 73, 70, 0)');
+    g.addColorStop(0.5, `rgba(72, 73, 70, ${peakAlpha.toFixed(3)})`);
+    g.addColorStop(1, 'rgba(72, 73, 70, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(centerX - halfWidth, 0, halfWidth * 2, H);
+  };
+  drawLaneWear(W * 0.27, W * 0.11, 0.11);
+  drawLaneWear(W * 0.73, W * 0.11, 0.11);
 
-  // Fine aggregate & sun-baked asphalt grain
-  for (let i = 0; i < 2800; i++) {
-    const v = 98 + ((i * 19) % 38);
-    ctx.fillStyle = `rgb(${v},${v},${v - 3})`;
-    ctx.fillRect((i * 73) % 512, (i * 137) % 512, 3, 3);
+  // Fine uniform crushed stone-chip aggregate grain (subtle contrast so it reads as smooth asphalt)
+  for (let i = 0; i < 24000; i++) {
+    const px = rand() * W;
+    const py = rand() * H;
+    const t = rand();
+    if (t < 0.36) {
+      const v = 122 + Math.floor(rand() * 24);
+      ctx.fillStyle = `rgba(${v}, ${v - 1}, ${v - 4}, 0.28)`;
+    } else if (t < 0.7) {
+      const v = 86 + Math.floor(rand() * 18);
+      ctx.fillStyle = `rgba(${v}, ${v}, ${v - 2}, 0.26)`;
+    } else {
+      const v = 104 + Math.floor(rand() * 18);
+      ctx.fillStyle = `rgba(${v}, ${v}, ${v - 3}, 0.22)`;
+    }
+    const sz = rand() < 0.75 ? 1.5 : 2.1;
+    ctx.fillRect(px, py, sz, sz);
   }
 
-  // Weathered tar repair patches
-  for (let p = 0; p < 6; p++) {
-    ctx.fillStyle = p % 2 === 0 ? 'rgba(72, 74, 72, 0.42)' : 'rgba(132, 130, 122, 0.34)';
-    ctx.fillRect(46 + ((p * 67) % 340), (p * 79) % 410, 64 + (p % 3) * 24, 44 + (p % 2) * 32);
+  // Soft dusty sandy outer fringe along road shoulders (0..30px & W-30..W)
+  const pLeft = rand() * Math.PI * 2;
+  const pRight = rand() * Math.PI * 2;
+  for (let y = 0; y < H; y += 2) {
+    const t = (y / H) * Math.PI * 2;
+    const wL = 18 + Math.sin(t * 2 + pLeft) * 6 + Math.cos(t * 5 + 0.7) * 3 + rand() * 3;
+    const wR = 18 + Math.cos(t * 2 + pRight) * 6 + Math.sin(t * 5 + 1.3) * 3 + rand() * 3;
+
+    const gL = ctx.createLinearGradient(0, y, wL + 16, y);
+    gL.addColorStop(0, '#b5a387');
+    gL.addColorStop(0.55, 'rgba(176, 158, 130, 0.65)');
+    gL.addColorStop(1, 'rgba(107, 108, 104, 0)');
+    ctx.fillStyle = gL;
+    ctx.fillRect(0, y, wL + 16, 2.5);
+
+    const gR = ctx.createLinearGradient(W, y, W - wR - 16, y);
+    gR.addColorStop(0, '#b5a387');
+    gR.addColorStop(0.55, 'rgba(176, 158, 130, 0.65)');
+    gR.addColorStop(1, 'rgba(107, 108, 104, 0)');
+    ctx.fillStyle = gR;
+    ctx.fillRect(W - wR - 16, y, wR + 16, 2.5);
   }
 
-  // Faint worn white solid edge lines matching Shadhinota Shorok video
-  ctx.fillStyle = 'rgba(232, 232, 226, 0.56)';
-  ctx.fillRect(18, 0, 7, 512);
-  ctx.fillRect(487, 0, 7, 512);
+  // Helper to draw weathered, peeling/chipped road paint stripes (রং উঠে উঠে যাওয়া)
+  const drawPeelingLineSegment = (cx: number, yStart: number, yEnd: number, width: number, phase: number) => {
+    const halfW = width * 0.5;
+    for (let y = yStart; y < yEnd; y += 2) {
+      const t = (y / H) * Math.PI * 2;
+      const wearWave =
+        0.52 + 0.28 * Math.sin(t * 3 + phase) + 0.2 * Math.cos(t * 7 + phase * 1.7);
+      // Random longitudinal flaking gaps where paint has chipped off completely
+      if (wearWave < 0.24 || rand() < 0.08) continue;
 
-  // Subtle transverse asphalt seam for crisp speed perception
-  ctx.fillStyle = 'rgba(54, 54, 52, 0.36)';
-  ctx.fillRect(28, 250, 456, 5);
+      const jitterX = (rand() - 0.5) * 1.4;
+      const localW = width * (0.72 + wearWave * 0.28);
+      const alpha = Math.min(0.84, 0.36 + wearWave * 0.48);
+      ctx.fillStyle = `rgba(232, 231, 224, ${alpha.toFixed(2)})`;
+      ctx.fillRect(cx - localW * 0.5 + jitterX, y, localW, 2.2);
 
-  return finalizeColorTexture(c, 1, 10);
+      // Tiny asphalt stone speckles peeking through the peeling white paint
+      if (rand() < 0.45) {
+        ctx.fillStyle = 'rgba(104, 105, 101, 0.72)';
+        ctx.fillRect(
+          cx - halfW + rand() * width,
+          y,
+          1.5 + rand() * 3.5,
+          2 + rand() * 2.5
+        );
+      }
+    }
+    // Irregular chipped flakes along the border of the line
+    for (let i = 0; i < Math.floor((yEnd - yStart) * 0.38); i++) {
+      const fy = yStart + rand() * (yEnd - yStart);
+      const fx = cx - halfW + rand() * width;
+      ctx.fillStyle = rand() < 0.5 ? 'rgba(106, 107, 103, 0.78)' : 'rgba(130, 129, 123, 0.55)';
+      ctx.fillRect(fx, fy, 1.5 + rand() * 4.5, 1.5 + rand() * 5.0);
+    }
+  };
+
+  // Both side border lines (peeling worn white edge borders)
+  drawPeelingLineSegment(38, 0, H, 13, 0.4);
+  drawPeelingLineSegment(W - 38, 0, H, 13, 2.1);
+
+  // Center road-divider dashed markings (2 dashes per 17.5m tile, peeling & weathered)
+  drawPeelingLineSegment(W * 0.5, 36, 290, 12, 1.2);
+  drawPeelingLineSegment(W * 0.5, 548, 802, 12, 3.7);
+
+  return finalizeColorTexture(c, 1, 24);
 }
 
 export function createBrickFootpathTexture(variant = 0): THREE.CanvasTexture {
@@ -4193,6 +4267,1135 @@ export function createBloomCoachingBannerTexture(): THREE.CanvasTexture {
 
   return finalizeColorTexture(c);
 }
+
+export function createAgraniBankBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 176;
+  const ctx = c.getContext('2d')!;
+
+  // Deep Agrani Bank emerald-forest green top fascia
+  ctx.fillStyle = '#065f46';
+  ctx.fillRect(0, 0, 1024, 128);
+  ctx.fillStyle = '#044e3a';
+  ctx.fillRect(0, 0, 1024, 10);
+
+  // Subtle geometric circular emblem in middle
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(522, 66, 28, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.arc(522, 66, 13, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'right';
+  ctx.font = 'bold 46px "Hind Siliguri", sans-serif';
+  ctx.fillText('অগ্রণী ব্যাংক পিএলসি.', 480, 68);
+
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 44px sans-serif';
+  ctx.fillText('Agrani Bank PLC.', 566, 68);
+
+  // Narrow light grey-white subtitle strip along the bottom edge
+  ctx.fillStyle = '#e5e7eb';
+  ctx.fillRect(0, 128, 1024, 48);
+  ctx.fillStyle = '#111827';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 23px "Hind Siliguri", sans-serif';
+  ctx.fillText('যশোর বিজ্ঞান ও প্রযুক্তি বিশ্ববিদ্যালয় শাখা, যশোর', 512, 152);
+
+  return finalizeColorTexture(c);
+}
+
+export function createXpressMoneyStandeeTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 192;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 192, 256);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(0, 0, 192, 118);
+  ctx.fillStyle = '#065f46';
+  ctx.fillRect(0, 214, 192, 42);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 30px sans-serif';
+  ctx.fillText('XPRESS', 96, 44);
+  ctx.font = 'bold 26px sans-serif';
+  ctx.fillText('MONEY', 96, 82);
+
+  ctx.fillStyle = '#1e293b';
+  ctx.font = 'bold 18px "Hind Siliguri", sans-serif';
+  ctx.fillText('সহজ ও দ্রুত', 96, 154);
+  ctx.fillText('রেমিট্যান্স সেবা', 96, 184);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.fillText('Agrani Bank PLC.', 96, 235);
+
+  return finalizeColorTexture(c);
+}
+
+export function createSheikhPhotostatBannerTexture(variant: 'fascia' | 'aframe' = 'fascia'): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  if (variant === 'aframe') {
+    c.width = 256;
+    c.height = 320;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#3b2416';
+    ctx.fillRect(0, 0, 256, 320);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 8, 240, 304);
+    ctx.fillStyle = '#fef08a';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 34px "Hind Siliguri", sans-serif';
+    ctx.fillText('শেখ', 128, 66);
+    ctx.fillText('ফটোস্ট্যাট', 128, 116);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 24px "Hind Siliguri", sans-serif';
+    ctx.fillText('এন্ড ফটোকপি', 128, 168);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 19px "Hind Siliguri", sans-serif';
+    ctx.fillText('কম্পিউটার কম্পোজ', 128, 224);
+    ctx.fillText('কালার প্রিন্ট · বাইন্ডিং', 128, 260);
+    return finalizeColorTexture(c);
+  }
+
+  c.width = 512;
+  c.height = 144;
+  const ctx = c.getContext('2d')!;
+  // Left 46% pale mint-cream SEYLON FAMILY BLEND + Right 54% deep teal শেখ ফটোস্ট্যাট (003703)
+  ctx.fillStyle = '#e6f0ec';
+  ctx.fillRect(0, 0, 236, 144);
+  ctx.fillStyle = '#1b4b4c';
+  ctx.fillRect(236, 0, 276, 144);
+
+  // SEYLON green logo box on left
+  ctx.fillStyle = '#15803d';
+  ctx.fillRect(62, 16, 114, 52);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText('SEYLON', 119, 34);
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText('FAMILY BLEND', 119, 56);
+
+  ctx.fillStyle = '#0f3d42';
+  ctx.font = 'bold 15px "Hind Siliguri", sans-serif';
+  ctx.fillText('ফটোকপি · প্রিন্ট · কম্পোজ', 118, 108);
+
+  // Right side: শেখ ফটোস্ট্যাট
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 34px "Hind Siliguri", sans-serif';
+  ctx.fillText('শেখ', 374, 34);
+  ctx.fillText('ফটোস্ট্যাট', 374, 72);
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 14px "Hind Siliguri", sans-serif';
+  ctx.fillText('প্রোঃ শেখ আসাদুল ইসলাম (রোকন)', 374, 106);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = 'bold 12px "Hind Siliguri", sans-serif';
+  ctx.fillText('যবিপ্রবি গেট, চুড়ামনকাঠি, যশোর', 374, 128);
+
+  return finalizeColorTexture(c);
+}
+
+export function createMayerDoaStoreBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 144;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#fef3c7';
+  ctx.fillRect(0, 0, 512, 144);
+  ctx.fillStyle = '#b45309';
+  ctx.fillRect(0, 0, 512, 12);
+  ctx.fillStyle = '#15803d';
+  ctx.fillRect(0, 116, 512, 28);
+
+  // Decorative grocery product blocks on left & right
+  [18, 56, 420, 456].forEach((bx, i) => {
+    ctx.fillStyle = i % 2 === 0 ? '#dc2626' : '#0284c7';
+    ctx.fillRect(bx, 28, 32, 68);
+  });
+
+  ctx.fillStyle = '#7c2d12';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 38px "Hind Siliguri", sans-serif';
+  ctx.fillText('মায়ের দোয়া স্টোর', 256, 54);
+
+  ctx.fillStyle = '#1f2937';
+  ctx.font = 'bold 17px "Hind Siliguri", sans-serif';
+  ctx.fillText('এখানে চা, বিস্কুট, পানীয় ও মুদি মালামাল পাওয়া যায়', 256, 94);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 14px "Hind Siliguri", sans-serif';
+  ctx.fillText('যবিপ্রবি রোড · চুড়ামনকাঠি, যশোর', 256, 130);
+
+  return finalizeColorTexture(c);
+}
+
+export function createTarinStoreBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 176;
+  const ctx = c.getContext('2d')!;
+
+  // Left 40% off-white panel with sweeping orange/navy curve + right 60% deep navy তারিন স্টোর (003716)
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(0, 0, 210, 176);
+  ctx.fillStyle = '#0f2744';
+  ctx.fillRect(210, 0, 302, 176);
+
+  ctx.strokeStyle = '#9a3412';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(10, 148);
+  ctx.quadraticCurveTo(95, 58, 200, 96);
+  ctx.stroke();
+
+  ctx.fillStyle = '#0f2744';
+  ctx.beginPath();
+  ctx.arc(95, 76, 26, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText('TEA', 95, 76);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 42px "Hind Siliguri", sans-serif';
+  ctx.fillText('তারিন স্টোর', 362, 56);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 18px "Hind Siliguri", sans-serif';
+  ctx.fillText('প্রোঃ মোঃ আব্দুল মান্নান', 362, 100);
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = 'bold 14px "Hind Siliguri", sans-serif';
+  ctx.fillText('কমিটি গেট, সদর, যশোর', 362, 132);
+  ctx.fillText('মোবাঃ ০১৭১৮-...', 362, 154);
+
+  return finalizeColorTexture(c);
+}
+
+export function createIficBankFasciaTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 768;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#e7e2d8';
+  ctx.fillRect(0, 0, 768, 128);
+  ctx.strokeStyle = '#9ca3af';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 764, 124);
+
+  // Red/blue IFIC square accent on left
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(28, 28, 72, 72);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.fillText('IFIC', 64, 64);
+
+  ctx.fillStyle = '#1f2937';
+  ctx.font = 'bold 44px "Hind Siliguri", sans-serif';
+  ctx.fillText('আইএফআইসি ব্যাংক লিমিটেড', 420, 56);
+
+  ctx.fillStyle = '#b91c1c';
+  ctx.font = 'bold 20px "Hind Siliguri", sans-serif';
+  ctx.fillText('যশোর বিজ্ঞান ও প্রযুক্তি বিশ্ববিদ্যালয় উপশাখা', 420, 98);
+
+  return finalizeColorTexture(c);
+}
+
+export function createIficPosterTrioTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 768;
+  c.height = 240;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#d6d3cb';
+  ctx.fillRect(0, 0, 768, 240);
+
+  const panels = [20, 266, 512];
+  panels.forEach((px, idx) => {
+    const grad = ctx.createLinearGradient(px, 14, px + 236, 224);
+    grad.addColorStop(0, idx === 1 ? '#0369a1' : '#0284c7');
+    grad.addColorStop(1, '#e0f2fe');
+    ctx.fillStyle = grad;
+    ctx.fillRect(px, 14, 236, 212);
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(px, 14, 236, 212);
+
+    // Stylized silhouette figures inside poster
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(px + 120, 88, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = idx === 1 ? '#1e3a8a' : '#334155';
+    ctx.fillRect(px + 88, 118, 64, 92);
+
+    // Corner IFIC badge
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(px + 14, 24, 52, 24);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText('IFIC', px + 40, 36);
+  });
+
+  return finalizeColorTexture(c);
+}
+
+export function createIficRemittanceBoardTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 384;
+  c.height = 144;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 384, 144);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(0, 0, 384, 56);
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 380, 140);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 28px sans-serif';
+  ctx.fillText('IFIC BANK', 192, 28);
+
+  ctx.fillStyle = '#b91c1c';
+  ctx.font = 'bold 20px "Hind Siliguri", sans-serif';
+  ctx.fillText('রেমিট্যান্স সেবার অন্যতম সহযোগী', 192, 86);
+  ctx.fillStyle = '#1e293b';
+  ctx.font = 'bold 16px "Hind Siliguri", sans-serif';
+  ctx.fillText('সহজ অ্যাকাউন্ট ও এটিএম সেবা', 192, 120);
+
+  return finalizeColorTexture(c);
+}
+
+export function createIficBladeSignTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 192;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 192, 256);
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(3, 3, 186, 250);
+
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(46, 48, 100, 62);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.fillText('IFIC', 96, 79);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillText('BANK', 96, 150);
+  ctx.fillStyle = '#0369a1';
+  ctx.font = 'bold 17px "Hind Siliguri", sans-serif';
+  ctx.fillText('উপশাখা', 96, 196);
+
+  return finalizeColorTexture(c);
+}
+
+export function createShamimHotelBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 144;
+  const ctx = c.getContext('2d')!;
+
+  // Dark navy/indigo ground with gold headline and red bottom strip (P4_10)
+  ctx.fillStyle = '#141e33';
+  ctx.fillRect(0, 0, 512, 114);
+  ctx.fillStyle = '#b91c1c';
+  ctx.fillRect(0, 114, 512, 30);
+
+  // Dish photo medallions on left & right
+  [50, 462].forEach((cx) => {
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.arc(cx, 56, 32, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.arc(cx, 56, 22, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.fillStyle = '#facc15';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 37px "Hind Siliguri", sans-serif';
+  ctx.fillText('শামীম ভাইয়ের হোটেল', 256, 46);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 17px "Hind Siliguri", sans-serif';
+  ctx.fillText('সকাল ও দুপুরের টাটকা খাবার · এন্ড রেস্টুরেন্ট', 256, 88);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 14px "Hind Siliguri", sans-serif';
+  ctx.fillText('ভাত · মাছ · মাংস · পরোটা · চা-নাস্তা', 256, 129);
+
+  return finalizeColorTexture(c);
+}
+
+export function createFoodChoicePolePosterTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 192;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 0, 256, 192);
+  ctx.fillStyle = '#111827';
+  ctx.fillRect(0, 134, 256, 58);
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(3, 3, 250, 186);
+
+  ctx.fillStyle = '#111827';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 31px "Hind Siliguri", sans-serif';
+  ctx.fillText('ফুড চয়েস হোটেল', 128, 48);
+  ctx.font = 'bold 26px "Hind Siliguri", sans-serif';
+  ctx.fillText('এন্ড রেস্টুরেন্ট', 128, 92);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 18px "Hind Siliguri", sans-serif';
+  ctx.fillText('মানসম্মত খাবার · যবিপ্রবি রোড', 128, 163);
+
+  return finalizeColorTexture(c);
+}
+
+export function createHotelChoiceBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 384;
+  c.height = 112;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fillRect(0, 0, 384, 112);
+  ctx.fillStyle = '#0f766e';
+  ctx.fillRect(0, 0, 384, 24);
+  ctx.strokeStyle = '#0f766e';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 380, 108);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 34px "Hind Siliguri", sans-serif';
+  ctx.fillText('হোটেল চয়েস এন্ড ফুডস', 192, 60);
+
+  ctx.fillStyle = '#0369a1';
+  ctx.font = 'bold 16px "Hind Siliguri", sans-serif';
+  ctx.fillText('নিরাপদ ও সুস্বাদু খাবারের নিশ্চয়তা', 192, 94);
+
+  return finalizeColorTexture(c);
+}
+
+export function createAstoriaCampusSignTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 320;
+  const ctx = c.getContext('2d')!;
+
+  // Transparent-like raw concrete backdrop matching building wall (003848)
+  ctx.fillStyle = '#a6a39c';
+  ctx.fillRect(0, 0, 256, 320);
+
+  // Round dark forest-green Astoria emblem
+  ctx.fillStyle = '#193b25';
+  ctx.beginPath();
+  ctx.arc(128, 108, 86, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#d4cbb8';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(128, 108, 72, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 28px serif';
+  ctx.fillText('Astoria', 128, 108);
+
+  // White rectangular plate underneath: "Astoria Campus"
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fillRect(14, 218, 228, 66);
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(14, 218, 228, 66);
+
+  ctx.fillStyle = '#1f2937';
+  ctx.font = 'bold 26px serif';
+  ctx.fillText('Astoria Campus', 128, 251);
+
+  return finalizeColorTexture(c);
+}
+
+export function createLabConcernBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 504, 120);
+
+  ctx.fillStyle = '#b91c1c';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 46px sans-serif';
+  ctx.fillText('LAB-CONCERN', 256, 48);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 18px "Hind Siliguri", sans-serif';
+  ctx.fillText('সায়েন্টিফিক ইনস্ট্রুমেন্ট · ল্যাব কেমিক্যাল ও স্টেশনারী', 256, 98);
+
+  return finalizeColorTexture(c);
+}
+
+export function createChaulerArothBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.fillStyle = '#15803d';
+  ctx.fillRect(0, 0, 512, 28);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(0, 100, 512, 28);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 15px "Hind Siliguri", sans-serif';
+  ctx.fillText('পাইকারি ও খুচরা বিক্রেতা', 256, 14);
+
+  ctx.fillStyle = '#b91c1c';
+  ctx.font = 'bold 34px "Hind Siliguri", sans-serif';
+  ctx.fillText('মায়ের দোয়া চাউলের আড়ৎ', 256, 66);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 14px "Hind Siliguri", sans-serif';
+  ctx.fillText('উন্নতমানের চাল ও ডালের নির্ভরযোগ্য প্রতিষ্ঠান', 256, 114);
+
+  return finalizeColorTexture(c);
+}
+
+export function createUjjolTeaAirtelBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 144;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#e11d24';
+  ctx.fillRect(0, 0, 512, 144);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 96, 512, 48);
+
+  // Stylized white Airtel curved ribbon mark on left
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(64, 48, 28, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#e11d24';
+  ctx.beginPath();
+  ctx.arc(70, 52, 14, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 54px sans-serif';
+  ctx.fillText('airtel', 112, 48);
+
+  ctx.fillStyle = '#b91c1c';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 28px "Hind Siliguri", sans-serif';
+  ctx.fillText('উজ্জ্বল টি স্টোর · যবিপ্রবি রোড', 256, 120);
+
+  return finalizeColorTexture(c);
+}
+
+export function createAponHotelBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 144;
+  const ctx = c.getContext('2d')!;
+
+  // White main signboard + right yellow All-Time Cake panel (matches P6_11, P7_1)
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 368, 144);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(368, 0, 144, 144);
+
+  ctx.strokeStyle = '#7f1d1d';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 364, 140);
+
+  ctx.fillStyle = '#991b1b';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 44px "Hind Siliguri", sans-serif';
+  ctx.fillText('আপন হোটেল', 184, 54);
+
+  ctx.fillStyle = '#1e293b';
+  ctx.font = 'bold 18px "Hind Siliguri", sans-serif';
+  ctx.fillText('প্রোঃ মোঃ শহিদুল ইসলাম', 184, 102);
+
+  ctx.fillStyle = '#b91c1c';
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillText('ALL TIME', 440, 46);
+  ctx.fillStyle = '#111827';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.fillText('Family Cake', 440, 88);
+
+  return finalizeColorTexture(c);
+}
+
+export function createOpurHotelBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 384;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 384, 128);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(0, 0, 384, 22);
+  ctx.fillStyle = '#14532d';
+  ctx.fillRect(0, 102, 384, 26);
+
+  ctx.fillStyle = '#b91c1c';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 40px "Hind Siliguri", sans-serif';
+  ctx.fillText('অপুর হোটেল', 192, 62);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 14px "Hind Siliguri", sans-serif';
+  ctx.fillText('সকালের নাস্তা ও দুপুরের ভাত পাওয়া যায়', 192, 115);
+
+  return finalizeColorTexture(c);
+}
+
+export function createJonyStationeryBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 640;
+  c.height = 144;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#e0f2fe';
+  ctx.fillRect(0, 0, 640, 110);
+  ctx.fillStyle = '#15803d';
+  ctx.fillRect(0, 110, 640, 34);
+  ctx.strokeStyle = '#0284c7';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 636, 140);
+
+  ctx.fillStyle = '#b91c1c';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 34px "Hind Siliguri", sans-serif';
+  ctx.fillText('জনি স্টেশনারী এন্ড কনফেকশনারী শপ', 320, 48);
+
+  ctx.fillStyle = '#1e3a8a';
+  ctx.font = 'bold 18px "Hind Siliguri", sans-serif';
+  ctx.fillText('খাতা-কলম, ফটোকপি, কোমল পানীয় ও বিস্কুট', 320, 88);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 15px "Hind Siliguri", sans-serif';
+  ctx.fillText('যশোর বিজ্ঞান ও প্রযুক্তি বিশ্ববিদ্যালয় রোড, যশোর', 320, 127);
+
+  return finalizeColorTexture(c);
+}
+
+export function createBharadewaBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 384;
+  c.height = 112;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 0, 384, 112);
+  ctx.strokeStyle = '#991b1b';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(3, 3, 378, 106);
+
+  ctx.fillStyle = '#991b1b';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 36px "Hind Siliguri", sans-serif';
+  ctx.fillText('ভাড়া দেওয়া হইবে', 192, 42);
+
+  ctx.fillStyle = '#111827';
+  ctx.font = 'bold 17px "Hind Siliguri", sans-serif';
+  ctx.fillText('দোকান ও মেস রুম · যোগাযোগ: ০১৭১২-...', 192, 86);
+
+  return finalizeColorTexture(c);
+}
+
+export function createBoishakhiHotelBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 176;
+  const ctx = c.getContext('2d')!;
+
+  // Dark maroon/charcoal body with bright red-orange Bengali header & food circles (003940)
+  ctx.fillStyle = '#1f171b';
+  ctx.fillRect(0, 0, 512, 144);
+  ctx.fillStyle = '#14532d';
+  ctx.fillRect(0, 144, 512, 32);
+  ctx.strokeStyle = '#b91c1c';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(2, 2, 508, 172);
+
+  // Dish photo blocks on left & right
+  [46, 466].forEach((cx) => {
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.arc(cx, 84, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.arc(cx, 84, 20, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.fillStyle = '#ef4444';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 35px "Hind Siliguri", sans-serif';
+  ctx.fillText('বৈশাখী হোটেল এন্ড রেস্টুরেন্ট', 256, 30);
+
+  ctx.fillStyle = '#facc15';
+  ctx.font = 'bold 17px "Hind Siliguri", sans-serif';
+  ctx.fillText('প্রোঃ মোঃ রায়হান পারভেজ · মোবাঃ ০১৭১২-...', 256, 66);
+
+  ctx.fillStyle = '#e5e7eb';
+  ctx.font = 'bold 14px "Hind Siliguri", sans-serif';
+  ctx.fillText('এখানে সকালের নাস্তা, দুপুরের খাবার, ভাত, মাছ, মাংস পাওয়া যায়', 256, 102);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 14px "Hind Siliguri", sans-serif';
+  ctx.fillText('যশোর বিজ্ঞান ও প্রযুক্তি বিশ্ববিদ্যালয় (অগ্রণী ব্যাংকের অপজিটে), যশোর', 256, 160);
+
+  return finalizeColorTexture(c);
+}
+
+export function createUdvashTreeBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 192;
+  c.height = 384;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#581c87';
+  ctx.fillRect(0, 0, 192, 384);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(8, 286, 176, 90);
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(4, 4, 184, 376);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 34px "Hind Siliguri", sans-serif';
+  ctx.fillText('ফাইনাল', 96, 52);
+  ctx.fillText('রিভিশন', 96, 98);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 17px "Hind Siliguri", sans-serif';
+  ctx.fillText('ডি-এডমিশন কোর্স', 96, 140);
+
+  ctx.fillStyle = '#facc15';
+  ctx.font = 'bold 46px sans-serif';
+  ctx.fillText('50%', 96, 200);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 16px "Hind Siliguri", sans-serif';
+  ctx.fillText('মডেল টেস্ট ও সলভ ক্লাস', 96, 248);
+
+  ctx.fillStyle = '#991b1b';
+  ctx.font = 'bold 26px "Hind Siliguri", sans-serif';
+  ctx.fillText('উদ্ভাস-উন্মেষ', 96, 322);
+  ctx.fillStyle = '#1f2937';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.fillText('যশোর শাখা · ০১৭১৩-...', 96, 356);
+
+  return finalizeColorTexture(c);
+}
+
+export function createGroovedWhiteWallTexture(repX = 3, repY = 3): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#e8e5de';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle horizontal architectural facade grooves
+  for (let y = 0; y < 256; y += 32) {
+    ctx.fillStyle = '#c8c3b8';
+    ctx.fillRect(0, y, 256, 3);
+    ctx.fillStyle = '#f3f1ec';
+    ctx.fillRect(0, y + 3, 256, 3);
+  }
+  return finalizeColorTexture(c, repX, repY);
+}
+
+export function createExposedBrickConcreteTexture(repX = 3, repY = 2): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  // Weathered dark-brown/red rural unplastered brick wall
+  ctx.fillStyle = '#8b6f63';
+  ctx.fillRect(0, 0, 256, 256);
+
+  const brickColors = ['#7c3f34', '#8f4739', '#6e372e', '#9a5243'];
+  const rowH = 16;
+  const brickW = 32;
+  for (let row = 0; row < 16; row++) {
+    const offset = (row % 2) * 16;
+    for (let col = -1; col < 9; col++) {
+      const bx = col * brickW + offset;
+      const by = row * rowH;
+      ctx.fillStyle = brickColors[(row * 5 + col + 8) % brickColors.length];
+      ctx.fillRect(bx + 1, by + 1, brickW - 2, rowH - 2);
+    }
+  }
+  return finalizeColorTexture(c, repX, repY);
+}
+
+export function createSpeedBumpSignTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  ctx.clearRect(0, 0, 256, 256);
+  // White triangle fill with bold red border
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 22;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(128, 22);
+  ctx.lineTo(234, 214);
+  ctx.lineTo(22, 214);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Black speed bump road icon
+  ctx.fillStyle = '#111827';
+  ctx.fillRect(56, 178, 144, 12);
+  ctx.beginPath();
+  ctx.arc(128, 178, 28, Math.PI, 0);
+  ctx.fill();
+
+  return finalizeColorTexture(c);
+}
+
+export function createStripedAwningTexture(col1 = '#f8fafc', col2 = '#d6c7ae', repX = 4): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 === 0 ? col1 : col2;
+    ctx.fillRect(i * 32, 0, 32, 128);
+  }
+  return finalizeColorTexture(c, repX, 1);
+}
+
+export function createWhiteBrickTileWallTexture(repX = 4, repY = 4): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  // White exterior ceramic brick-tile facade with subtle grey grout lines (003649, 003703)
+  ctx.fillStyle = '#c5c9cf';
+  ctx.fillRect(0, 0, 256, 256);
+
+  const rowH = 16;
+  const tileW = 42;
+  for (let row = 0; row < 16; row++) {
+    const offset = (row % 2) * 21;
+    for (let col = -1; col < 8; col++) {
+      const tx = col * tileW + offset;
+      const ty = row * rowH;
+      ctx.fillStyle = (row + col) % 3 === 0 ? '#eef1f5' : '#e4e7ec';
+      ctx.fillRect(tx + 1, ty + 1, tileW - 2, rowH - 2);
+    }
+  }
+  return finalizeColorTexture(c, repX, repY);
+}
+
+export function createTahsinVarietiesBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 176;
+  const ctx = c.getContext('2d')!;
+
+  // Upper yellow/cream food advertisement + red bottom Nagad strip (003703)
+  ctx.fillStyle = '#fef3c7';
+  ctx.fillRect(0, 0, 512, 124);
+  ctx.fillStyle = '#b91c1c';
+  ctx.fillRect(0, 124, 512, 52);
+
+  // Decorative snack/cake boxes
+  [22, 68, 412, 456].forEach((bx, i) => {
+    ctx.fillStyle = i % 2 === 0 ? '#d97706' : '#dc2626';
+    ctx.fillRect(bx, 18, 34, 56);
+  });
+
+  ctx.fillStyle = '#7c2d12';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 34px "Hind Siliguri", sans-serif';
+  ctx.fillText('তাহসিন ভ্যারাইটিজ স্টোর', 256, 48);
+
+  ctx.fillStyle = '#1e293b';
+  ctx.font = 'bold 16px "Hind Siliguri", sans-serif';
+  ctx.fillText('চা, বিস্কুট, কেক ও নিত্যপ্রয়োজনীয় দ্রব্য', 256, 94);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 20px "Hind Siliguri", sans-serif';
+  ctx.fillText('সুবিধা ডাবল · ৫০ টাকা · নগদ', 256, 150);
+
+  return finalizeColorTexture(c);
+}
+
+export function createYunuchStoreBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 144;
+  const ctx = c.getContext('2d')!;
+
+  // Cream-orange banner with red "ইউনুচ স্টোর" & noodles/cup visuals on right (003826)
+  ctx.fillStyle = '#fed7aa';
+  ctx.fillRect(0, 0, 512, 144);
+  ctx.fillStyle = '#ea580c';
+  ctx.fillRect(0, 0, 512, 14);
+  ctx.fillRect(0, 124, 512, 20);
+
+  // Stylized product cup/pack illustrations on right half
+  ctx.fillStyle = '#15803d';
+  ctx.fillRect(280, 26, 56, 78);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(360, 32, 62, 68);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(436, 28, 56, 74);
+
+  ctx.fillStyle = '#b91c1c';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 42px "Hind Siliguri", sans-serif';
+  ctx.fillText('ইউনুচ স্টোর', 138, 58);
+
+  ctx.fillStyle = '#1f2937';
+  ctx.font = 'bold 15px "Hind Siliguri", sans-serif';
+  ctx.fillText('স্টেশনারী, নাস্তা ও কফি', 138, 100);
+
+  return finalizeColorTexture(c);
+}
+
+export function createJakiaPharmacyBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 144;
+  const ctx = c.getContext('2d')!;
+
+  // Royal-blue & yellow pharmacy board matching 003826 ("মেসার্স জাকিয়া ফার্মেসী")
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(0, 0, 512, 26);
+  ctx.fillStyle = '#1e40af';
+  ctx.fillRect(0, 26, 512, 90);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(0, 116, 512, 28);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 14px "Hind Siliguri", sans-serif';
+  ctx.fillText('বিসমিল্লাহির রাহমানির রাহিম', 256, 13);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 34px "Hind Siliguri", sans-serif';
+  ctx.fillText('মেসার্স জাকিয়া ফার্মেসী', 256, 56);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 17px "Hind Siliguri", sans-serif';
+  ctx.fillText('প্রোঃ মোঃ আল-আমিন · সকল প্রকার এ্যালোপ্যাথিক ঔষধ', 256, 94);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 14px "Hind Siliguri", sans-serif';
+  ctx.fillText('জরুরি ঔষধ ও ফ্লেক্সিলোড সেবা', 256, 130);
+
+  return finalizeColorTexture(c);
+}
+
+export function createRocketValanceBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 384;
+  c.height = 96;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#7e22ce';
+  ctx.fillRect(0, 0, 384, 96);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(108, 16, 168, 64);
+
+  ctx.fillStyle = '#facc15';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 16px "Hind Siliguri", sans-serif';
+  ctx.fillText('বিল পে করুন', 54, 48);
+
+  ctx.fillStyle = '#7e22ce';
+  ctx.font = 'bold 32px "Hind Siliguri", sans-serif';
+  ctx.fillText('রকেট-এ', 192, 48);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 16px "Hind Siliguri", sans-serif';
+  ctx.fillText('সহজ পেমেন্ট', 330, 48);
+
+  return finalizeColorTexture(c);
+}
+
+export function createGrameenphoneSignTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 384;
+  c.height = 144;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#0284c7';
+  ctx.fillRect(0, 0, 384, 144);
+  ctx.strokeStyle = '#e0f2fe';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 380, 140);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(62, 56, 26, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#0284c7';
+  ctx.beginPath();
+  ctx.arc(68, 56, 14, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 30px "Hind Siliguri", sans-serif';
+  ctx.fillText('গ্রামীণফোন', 106, 54);
+  ctx.font = 'bold 18px "Hind Siliguri", sans-serif';
+  ctx.fillText('দেশের ১ নম্বর নেটওয়ার্ক · মেসার্স জাকিয়া ফার্মেসী', 28, 112);
+
+  return finalizeColorTexture(c);
+}
+
+export function createDentalChamberBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.fillStyle = '#1e3a8a';
+  ctx.fillRect(0, 0, 256, 56);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 28px "Hind Siliguri", sans-serif';
+  ctx.fillText('ডেন্টাল-চেম্বার', 128, 28);
+
+  ctx.fillStyle = '#111827';
+  ctx.font = 'bold 17px "Hind Siliguri", sans-serif';
+  ctx.fillText('ডাঃ সঞ্জয় কুমার দেবনাথ', 128, 82);
+  ctx.fillStyle = '#b91c1c';
+  ctx.font = 'bold 14px "Hind Siliguri", sans-serif';
+  ctx.fillText('দাঁত ও মুখের চিকিৎসা', 128, 110);
+
+  return finalizeColorTexture(c);
+}
+
+export function createBkashNagadSideBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 160;
+  c.height = 240;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 160, 240);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(0, 0, 160, 56);
+  ctx.fillStyle = '#db2777';
+  ctx.fillRect(0, 184, 160, 56);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 22px "Hind Siliguri", sans-serif';
+  ctx.fillText('নগদ · বিকাশ', 80, 28);
+
+  ctx.fillStyle = '#1e293b';
+  ctx.font = 'bold 19px "Hind Siliguri", sans-serif';
+  ctx.fillText('হোটেল বিল ও', 80, 102);
+  ctx.fillText('মোবাইল ব্যাংকিং', 80, 138);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 18px "Hind Siliguri", sans-serif';
+  ctx.fillText('ক্যাশ আউট', 80, 212);
+
+  return finalizeColorTexture(c);
+}
+
+
 
 
 

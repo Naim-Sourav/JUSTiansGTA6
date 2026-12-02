@@ -600,19 +600,21 @@ export function createBaperRastaEngine(
       const b = roadsideBuildings[i];
       const relLx = b.position.z - campusZ;
       b.visible =
-        b.userData.side === 1 ? relLx < -260 || relLx > 72 : relLx < -252 || relLx > 36;
+        b.userData.side === 1 ? relLx < -260 || relLx > 222 : relLx < -252 || relLx > 206;
     }
     for (let i = 0; i < roadsideTrees.length; i++) {
       const t = roadsideTrees[i];
       const relLx = t.position.z - campusZ;
       t.visible =
-        t.userData.side === 1 ? relLx < -256 || relLx > 70 : relLx < -248 || relLx > 34;
+        t.userData.side === 1 ? relLx < -256 || relLx > 222 : relLx < -248 || relLx > 206;
     }
     for (let i = 0; i < streetPoles.length; i++) {
       const p = streetPoles[i];
+      const relLx = p.position.z - campusZ;
       if (p.userData.side === 1) {
-        const relLx = p.position.z - campusZ;
-        p.visible = Math.abs(relLx) > 10.5;
+        p.visible = Math.abs(relLx) > 10.5 && (relLx < 36 || relLx > 222);
+      } else {
+        p.visible = relLx < 9 || relLx > 206;
       }
     }
   }
@@ -633,13 +635,14 @@ export function createBaperRastaEngine(
     roadMesh.position.y = 0.01;
     scene.add(roadMesh);
 
-    // Compacted dark asphalt/gravel roadbed edge lip dropping cleanly down to the lower sandy shoulder
-    const roadBed = new THREE.Mesh(
-      new THREE.BoxGeometry(ROAD_HALF_W * 2 - 0.04, 0.16, 420),
-      new THREE.MeshLambertMaterial({ color: 0x56544e })
-    );
-    roadBed.position.y = -0.075;
-    scene.add(roadBed);
+    // Gently sloped dusty-gravel edge berms blending asphalt seamlessly into the lower sandy shoulders
+    const roadBermMat = new THREE.MeshLambertMaterial({ color: 0xb5a488 });
+    ([-1, 1] as const).forEach((side) => {
+      const berm = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.04, 420), roadBermMat);
+      berm.position.set(side * (ROAD_HALF_W + 0.43), -0.056, 0);
+      berm.rotation.z = -side * 0.12;
+      scene.add(berm);
+    });
 
     brickFootpathTex = createBrickFootpathTexture(0);
     brickFootpathTexR = createBrickFootpathTexture(1);
@@ -3667,7 +3670,7 @@ export function createBaperRastaEngine(
   // WORLD SHIFT & GTA ENTER/EXIT ANY VEHICLE
   // -------------------------------------------------------------------------
   function shiftWorldZ(dz: number, excludeVehicle: DrivableVehicle | null): void {
-    if (roadAsphaltTex) roadAsphaltTex.offset.y += dz * (10 / 420);
+    if (roadAsphaltTex) roadAsphaltTex.offset.y += dz * (24 / 420);
     if (brickFootpathTex) brickFootpathTex.offset.y += dz * (5 / 420);
     if (brickFootpathTexR) brickFootpathTexR.offset.y += dz * (5 / 420);
     streetPoles.forEach((p) => {
@@ -5546,7 +5549,7 @@ export function createBaperRastaEngine(
     state.camLag += (targetLag - state.camLag) * Math.min(1, 5 * dt);
 
     state.distance += Math.abs(scrollZ);
-    if (roadAsphaltTex) roadAsphaltTex.offset.y += scrollZ * (10 / 420);
+    if (roadAsphaltTex) roadAsphaltTex.offset.y += scrollZ * (24 / 420);
     if (brickFootpathTex) brickFootpathTex.offset.y += scrollZ * (5 / 420);
     if (brickFootpathTexR) brickFootpathTexR.offset.y += scrollZ * (5 / 420);
 

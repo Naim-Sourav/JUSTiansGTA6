@@ -1,27 +1,45 @@
 import * as THREE from 'three';
 import {
+  createAgraniBankBannerTexture,
   createAllaharDanHotelBannerTexture,
+  createAponHotelBannerTexture,
   createArafatPhotostatBannerTexture,
+  createAstoriaCampusSignTexture,
+  createBharadewaBannerTexture,
+  createBkashNagadSideBannerTexture,
   createBloomCoachingBannerTexture,
   createBlueMosaicTileTexture,
+  createBoishakhiHotelBannerTexture,
   createBusStopSignTexture,
   createCampusFenceMuralTexture,
   createCampusSignboard,
+  createChaulerArothBannerTexture,
   createCobbleApronTexture,
   createCorrugatedTinTexture,
   createDarkLouverWallTexture,
   createDarkMarbleTexture,
   createDbblAgentBannerTexture,
+  createDentalChamberBannerTexture,
+  createExposedBrickConcreteTexture,
   createFloralBldgValanceTexture,
   createFloralTinPatternTexture,
   createFloralWallTileTexture,
+  createFoodChoicePolePosterTexture,
   createFoodCartArtTexture,
   createFoodVillageGableTexture,
   createGaugeClusterTexture,
+  createGrameenphoneSignTexture,
+  createGroovedWhiteWallTexture,
   createHangingSnacksTexture,
   createHomeOfHopeBannerTexture,
+  createIficBankFasciaTexture,
+  createIficBladeSignTexture,
+  createIficPosterTrioTexture,
+  createIficRemittanceBoardTexture,
   createIslamiBankAtmSignTexture,
+  createJakiaPharmacyBannerTexture,
   createJannatiPhotocopyBannerTexture,
+  createJonyStationeryBannerTexture,
   createJustBlueBusSideTexture,
   createJustBlueBusWindshieldTexture,
   createJustCenterMuralTexture,
@@ -33,26 +51,41 @@ import {
   createJustSideMuralTexture,
   createJustSignTexture,
   createJustTopPlaqueTexture,
+  createLabConcernBannerTexture,
   createLocalBusFrontMaskTexture,
   createLocalBusRearBodyTexture,
   createLocalBusRearGlassTexture,
   createLocalBusSideTexture,
   createLocalBusWindshieldTexture,
+  createMayerDoaStoreBannerTexture,
   createMintGraffitiPillarTexture,
   createNagadValanceTexture,
+  createOpurHotelBannerTexture,
   createPlanBMosaicBannerTexture,
   createPolePosterWrapTexture,
   createRickshawBackArtTexture,
   createRickshawHoodTexture,
   createRoadsideGrassVergeTexture,
+  createRocketValanceBannerTexture,
   createRuhulStoreBannerTexture,
+  createShamimHotelBannerTexture,
+  createSheikhPhotostatBannerTexture,
   createShopFacadeBannerTexture,
   createSkittoBannerTexture,
+  createSpeedBumpSignTexture,
+  createStripedAwningTexture,
+  createTahsinVarietiesBannerTexture,
+  createTarinStoreBannerTexture,
   createTelecomBannerTexture,
   createTerrazzoMosaicApronTexture,
   createTerracottaWallTexture,
   createThelvisaSignTexture,
+  createUdvashTreeBannerTexture,
+  createUjjolTeaAirtelBannerTexture,
   createWallPlaqueTexture,
+  createWhiteBrickTileWallTexture,
+  createXpressMoneyStandeeTexture,
+  createYunuchStoreBannerTexture,
   getBusInteriorWallTexture,
   getBusSeatFabricTexture,
   getCarGrilleTexture,
@@ -1975,32 +2008,1314 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   opp.add(greenBrickBldg);
 
   // -------------------------------------------------------------------------
-  // 1D. 3-STORY WHITE SHUTTERED COMMERCIAL BUILDING (SOUTH OF SUPER SHOP, 01:25-01:30)
+  // 1D. 3-STORY WHITE BRICK-TILE WAVY-CORNICE BUILDING + তারিন স্টোর + NEEM TREE (+37.4 to +54.4)
+  //     -X (closer to Super Shop): তাহসিন ভ্যারাইটিজ স্টোর · Center: মায়ের দোয়া স্টোর + poultry cage
+  //     +X: শেখ ফটোস্ট্যাট (4-cubby concrete counter + bike) · Corner (+X): তারিন স্টোর + Neem tree
   // -------------------------------------------------------------------------
-  const southWhiteBldg = new THREE.Group();
-  southWhiteBldg.position.set(43.8, 0.24, shopBaseZ + 0.2);
-  const southWallMat = new THREE.MeshLambertMaterial({ color: 0xe5e7eb });
-  const swBody = new THREE.Mesh(new THREE.BoxGeometry(10.8, 9.6, 6.2), southWallMat);
-  swBody.position.set(0, 4.8, 0);
-  southWhiteBldg.add(swBody);
-  [3.2, 6.4, 9.5].forEach((by) => {
-    const band = new THREE.Mesh(new THREE.BoxGeometry(11.0, 0.24, 6.4), concreteMat);
-    band.position.set(0, by, -0.05);
-    southWhiteBldg.add(band);
+  const wavyWhiteBldg = new THREE.Group();
+  wavyWhiteBldg.position.set(43.8, 0.24, shopBaseZ + 0.1);
+  const whiteBrickTileMat = new THREE.MeshLambertMaterial({ map: createWhiteBrickTileWallTexture(4, 4) });
+  const navyCorniceMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+  const greyShutterMat = new THREE.MeshLambertMaterial({ color: 0x9ca3af });
+  const darkRedPostMat = new THREE.MeshLambertMaterial({ color: 0x991b1b });
+  const greenWireMat = new THREE.MeshLambertMaterial({ color: 0x15803d, wireframe: true });
+
+  const wwBody = new THREE.Mesh(new THREE.BoxGeometry(12.6, 9.9, 6.2), whiteBrickTileMat);
+  wwBody.position.set(0, 4.95, 0);
+  const wwRoofPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.45, 6), whiteFrameMat);
+  wwRoofPipe.position.set(-4.8, 10.6, -2.5);
+  const wwRoofCol = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.75, 0.28), concreteMat);
+  wwRoofCol.position.set(4.8, 10.25, -2.7);
+  wavyWhiteBldg.add(wwBody, wwRoofPipe, wwRoofCol);
+
+  // 3 signature undulating dark-edged concrete cornice slabs (2F, 3F, roof)
+  [3.35, 6.6, 9.85].forEach((cy) => {
+    const baseSlab = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.24, 6.5), navyCorniceMat);
+    baseSlab.position.set(0, cy, -0.1);
+    wavyWhiteBldg.add(baseSlab);
+    for (let s = 0; s < 5; s++) {
+      const sx = -4.95 + s * 2.48;
+      const waveLip = new THREE.Mesh(new THREE.BoxGeometry(2.54, 0.2, 0.42), navyCorniceMat);
+      waveLip.position.set(sx, cy + (s % 2 === 0 ? 0.055 : -0.05), -3.42);
+      waveLip.rotation.z = s % 2 === 0 ? -0.045 : 0.045;
+      wavyWhiteBldg.add(waveLip);
+    }
   });
-  [4.7, 7.8].forEach((wy) => {
-    [-3.1, 0, 3.1].forEach((wx) => {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.4, 0.16), darkGrilleMat);
-      win.position.set(wx, wy, -3.12);
-      southWhiteBldg.add(win);
+
+  // 2F & 3F wide SS horizontal + diamond-ornament grille window bays & center square vent hole
+  [4.95, 8.2].forEach((wy) => {
+    [-3.05, 3.05].forEach((wx) => {
+      const winVoid = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.68, 0.16), shopVoidMat);
+      winVoid.position.set(wx, wy, -3.12);
+      wavyWhiteBldg.add(winVoid);
+      for (let gy = -0.62; gy <= 0.63; gy += 0.26) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(4.65, 0.032, 0.04), steelGrilleMat);
+        bar.position.set(wx, wy + gy, -3.22);
+        wavyWhiteBldg.add(bar);
+      }
+      for (let gx = -1.8; gx <= 1.81; gx += 0.9) {
+        const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.032, 1.68, 0.04), steelGrilleMat);
+        vBar.position.set(wx + gx, wy, -3.22);
+        wavyWhiteBldg.add(vBar);
+        const diamond = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.045), steelGrilleMat);
+        diamond.position.set(wx + gx, wy, -3.23);
+        diamond.rotation.z = Math.PI / 4;
+        wavyWhiteBldg.add(diamond);
+      }
+    });
+    const centerVent = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.14), shopVoidMat);
+    centerVent.position.set(0, wy + 0.25, -3.12);
+    wavyWhiteBldg.add(centerVent);
+  });
+
+  // Ground Bay 1 (-X, screen right closest to Super Shop): তাহসিন ভ্যারাইটিজ স্টোর
+  const tahsinVoid = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.35, 0.3), shopVoidMat);
+  tahsinVoid.position.set(-4.1, 1.18, -3.08);
+  const tahsinBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.85, 1.1),
+    new THREE.MeshBasicMaterial({ map: createTahsinVarietiesBannerTexture() })
+  );
+  tahsinBanner.position.set(-4.1, 2.55, -3.62);
+  tahsinBanner.rotation.y = Math.PI;
+  const tahsinUpPoster = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 0.85, 0.05),
+    new THREE.MeshBasicMaterial({ map: createShopFacadeBannerTexture('UP NEW', '4G DATA', '#0f172a', '#f8fafc', '#16a34a') })
+  );
+  tahsinUpPoster.position.set(-2.55, 1.38, -3.45);
+  const tahsinSnacks = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.1, 1.5),
+    new THREE.MeshBasicMaterial({ map: createHangingSnacksTexture(), transparent: true, side: THREE.DoubleSide })
+  );
+  tahsinSnacks.position.set(-4.95, 1.32, -4.05);
+  tahsinSnacks.rotation.y = Math.PI;
+
+  // Ground Bay 2 (Center): মায়ের দোয়া স্টোর + blue counter + snack glass showcase + bottle rack + green wire cage
+  const mayerVoid = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.38, 0.35), shopVoidMat);
+  mayerVoid.position.set(-0.1, 1.19, -3.08);
+  const mayerBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.05, 1.05),
+    new THREE.MeshBasicMaterial({ map: createMayerDoaStoreBannerTexture() })
+  );
+  mayerBanner.position.set(-0.1, 2.58, -3.62);
+  mayerBanner.rotation.y = Math.PI;
+  const mayerTable = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.72, 0.72), bluePipeMat);
+  mayerTable.position.set(-0.1, 0.36, -3.85);
+  const mayerGlassCase = new THREE.Mesh(
+    new THREE.BoxGeometry(1.25, 0.62, 0.56),
+    new THREE.MeshLambertMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.72 })
+  );
+  mayerGlassCase.position.set(-0.35, 1.03, -3.85);
+  const mayerRedStool = new THREE.Mesh(
+    new THREE.BoxGeometry(0.3, 0.42, 0.3),
+    new THREE.MeshLambertMaterial({ color: 0xdc2626 })
+  );
+  mayerRedStool.position.set(-0.35, 0.21, -4.42);
+  const mayerWaterCrate = new THREE.Mesh(
+    new THREE.BoxGeometry(0.55, 0.65, 0.48),
+    new THREE.MeshLambertMaterial({ color: 0x2563eb })
+  );
+  mayerWaterCrate.position.set(1.05, 0.85, -3.95);
+  const mayerBiscuitBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.62, 0.58, 0.46),
+    new THREE.MeshLambertMaterial({ color: 0xfacc15 })
+  );
+  mayerBiscuitBox.position.set(0.35, 0.3, -4.4);
+  // Green wire-mesh poultry/bird cage out front + crumpled white sack on roof
+  const poultryCage = new THREE.Group();
+  poultryCage.position.set(-1.9, 0, -5.2);
+  const cageFrame = new THREE.Mesh(new THREE.BoxGeometry(1.28, 1.12, 0.92), greenWireMat);
+  cageFrame.position.y = 0.56;
+  const cageTray = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.08, 0.86), woodMat);
+  cageTray.position.y = 0.14;
+  const cageSack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.28), whiteFrameMat);
+  cageSack.position.set(-0.15, 1.2, 0.05);
+  poultryCage.add(cageFrame, cageTray, cageSack);
+
+  // Ground Bay 3 (+X side of white building): শেখ ফটোস্ট্যাট (SEYLON left / শেখ ফটোস্ট্যাট right) + grey shutters + 4-cubby concrete counter
+  const sheikhShutter = new THREE.Mesh(new THREE.BoxGeometry(3.85, 2.35, 0.18), greyShutterMat);
+  sheikhShutter.position.set(4.0, 1.18, -3.1);
+  const sheikhBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.15, 1.04),
+    new THREE.MeshBasicMaterial({ map: createSheikhPhotostatBannerTexture('fascia') })
+  );
+  sheikhBanner.position.set(4.0, 2.58, -3.62);
+  sheikhBanner.rotation.y = Math.PI;
+  // 4-cubby stepped white concrete outdoor counter outside শেখ ফটোস্ট্যাট
+  const sheikhCounter = new THREE.Group();
+  sheikhCounter.position.set(4.1, 0, -3.72);
+  const scBack = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.05, 0.12), whiteFrameMat);
+  scBack.position.set(0, 0.52, 0.22);
+  const scTop = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.1, 0.58), whiteFrameMat);
+  scTop.position.set(0, 1.04, 0);
+  const scMidShelf = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.08, 0.52), whiteFrameMat);
+  scMidShelf.position.set(0, 0.52, 0);
+  sheikhCounter.add(scBack, scTop, scMidShelf);
+  [-1.1, -0.35, 0.35, 1.1].forEach((cx) => {
+    const div = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.02, 0.54), whiteFrameMat);
+    div.position.set(cx, 0.51, 0);
+    sheikhCounter.add(div);
+  });
+
+  // Continuous corrugated tin front awning over all 3 shops + tall bamboo support poles
+  const wwAwning = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.08, 1.75), rustedTinMat);
+  wwAwning.position.set(-0.1, 2.86, -3.95);
+  wwAwning.rotation.x = 0.22;
+  [-5.6, -2.2, 1.6, 5.2].forEach((bx) => {
+    const bPole = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 2.75, 6), woodMat);
+    bPole.position.set(bx, 1.38, -4.7);
+    wavyWhiteBldg.add(bPole);
+  });
+
+  // Parked bicycle helper for the Eastward strip
+  const addParkedBikeOrMoto = (
+    parent: THREE.Group,
+    bx: number,
+    bz: number,
+    isMoto: boolean,
+    rotY = 0.45,
+    frameColOverride?: number
+  ) => {
+    const bg = new THREE.Group();
+    bg.position.set(bx, 0, bz);
+    bg.rotation.y = rotY;
+    const wheelR = isMoto ? 0.3 : 0.34;
+    [-0.55, 0.55].forEach((wz) => {
+      const w = new THREE.Mesh(new THREE.TorusGeometry(wheelR, isMoto ? 0.075 : 0.032, 6, 12), darkGrilleMat);
+      w.rotation.y = Math.PI / 2;
+      w.position.set(0, wheelR, wz);
+      bg.add(w);
+    });
+    const frameCol = frameColOverride ?? (isMoto ? 0x111827 : 0x991b1b);
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(isMoto ? 0.26 : 0.08, isMoto ? 0.38 : 0.09, 1.12),
+      new THREE.MeshLambertMaterial({ color: frameCol })
+    );
+    body.position.set(0, isMoto ? 0.64 : 0.58, 0);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.05, 0.05), steelGrilleMat);
+    bar.position.set(0, isMoto ? 0.94 : 0.88, -0.45);
+    bg.add(body, bar);
+    parent.add(bg);
+  };
+  addParkedBikeOrMoto(wavyWhiteBldg, 3.1, -5.05, false, 1.5, 0x1f2937);
+
+  // Corner +X Tin Shop: তারিন স্টোর (opp +50.2 to +54.2) + hanging snacks + A-frame + Gixxer black sportbike
+  const tarinVoid = new THREE.Mesh(new THREE.BoxGeometry(4.1, 2.45, 3.0), shopVoidMat);
+  tarinVoid.position.set(8.25, 1.22, -1.7);
+  const tarinRoof = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.09, 4.4), rustedTinMat);
+  tarinRoof.position.set(8.25, 2.75, -3.15);
+  tarinRoof.rotation.x = 0.23;
+  const tarinBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.25, 1.25),
+    new THREE.MeshBasicMaterial({ map: createTarinStoreBannerTexture() })
+  );
+  tarinBanner.position.set(8.25, 2.68, -5.25);
+  tarinBanner.rotation.y = Math.PI;
+  const tarinSnacks = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.95, 1.65),
+    new THREE.MeshBasicMaterial({ map: createHangingSnacksTexture(), transparent: true, side: THREE.DoubleSide })
+  );
+  tarinSnacks.position.set(6.45, 1.38, -4.65);
+  tarinSnacks.rotation.y = Math.PI;
+  [6.3, 8.2, 10.1].forEach((px, idx) => {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.05, 2.45, 6),
+      idx % 2 === 0 ? darkRedPostMat : bluePipeMat
+    );
+    post.position.set(px, 1.22, -5.12);
+    wavyWhiteBldg.add(post);
+  });
+  const tarinTable = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.72, 0.85), whiteFrameMat);
+  tarinTable.position.set(8.2, 0.36, -3.55);
+  const tarinRoundSign = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.06, 12), blueGlassMat);
+  tarinRoundSign.rotation.x = Math.PI / 2;
+  tarinRoundSign.position.set(7.4, 2.05, -4.95);
+  const sheikhAFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(0.75, 1.02, 0.08),
+    new THREE.MeshBasicMaterial({ map: createSheikhPhotostatBannerTexture('aframe') })
+  );
+  sheikhAFrame.position.set(6.55, 0.52, -5.45);
+  sheikhAFrame.rotation.x = 0.14;
+  sheikhAFrame.rotation.y = Math.PI;
+  addParkedBikeOrMoto(wavyWhiteBldg, 8.25, -6.15, true, 1.36, 0x0f172a);
+
+  wavyWhiteBldg.add(
+    tahsinVoid,
+    tahsinBanner,
+    tahsinUpPoster,
+    tahsinSnacks,
+    mayerVoid,
+    mayerBanner,
+    mayerTable,
+    mayerGlassCase,
+    mayerRedStool,
+    mayerWaterCrate,
+    mayerBiscuitBox,
+    poultryCage,
+    sheikhShutter,
+    sheikhBanner,
+    sheikhCounter,
+    wwAwning,
+    tarinVoid,
+    tarinRoof,
+    tarinBanner,
+    tarinSnacks,
+    tarinTable,
+    tarinRoundSign,
+    sheikhAFrame
+  );
+  opp.add(wavyWhiteBldg);
+
+  // Poster-wrapped utility pole in front of তারিন স্টোর + upper coaching board + leafy Neem tree with nailed boards
+  addPoleWithTransformers(51.9, roadEdgeZ + 1.35, 11, false);
+  const tarinPoleBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(1.05, 1.55, 0.07),
+    new THREE.MeshBasicMaterial({
+      map: createShopFacadeBannerTexture('দুরন্ত’স', 'ব্যাচ স্পেশাল · ভর্তি চলছে', '#1e40af', '#f8fafc', '#dc2626'),
+    })
+  );
+  tarinPoleBoard.position.set(51.9, 4.75, roadEdgeZ + 1.15);
+  tarinPoleBoard.rotation.y = Math.PI;
+  const tarinNeemTree = buildBangladeshiTreeMesh('raintree', 0.92);
+  tarinNeemTree.position.set(53.75, 0.24, roadEdgeZ + 1.48);
+  const neemPoster1 = new THREE.Mesh(
+    new THREE.BoxGeometry(0.65, 0.92, 0.06),
+    new THREE.MeshBasicMaterial({
+      map: createShopFacadeBannerTexture('Bank Job', 'Special Batch', '#1e3a8a', '#fef08a', '#0284c7'),
+    })
+  );
+  neemPoster1.position.set(53.75, 2.75, roadEdgeZ + 1.18);
+  neemPoster1.rotation.y = Math.PI;
+  neemPoster1.rotation.z = -0.18;
+  opp.add(tarinPoleBoard, tarinNeemTree, neemPoster1);
+
+  // -------------------------------------------------------------------------
+  // 20. RUSTED-TIN BANANA & TEA STALL (BRICKS ON ROOF, BLUE/YELLOW BENCHES) + 4F WHITE/BLUE BACKDROP (+54.8 to +65.4)
+  // -------------------------------------------------------------------------
+  const tinTeaRow = new THREE.Group();
+  tinTeaRow.position.set(60.1, 0.24, shopBaseZ - 0.6);
+  const tinSilverRoofMat = new THREE.MeshLambertMaterial({
+    map: createCorrugatedTinTexture('#b8c0c8', '#64748b', 5, 2),
+  });
+  const tinRustedSheetMat = new THREE.MeshLambertMaterial({
+    map: createCorrugatedTinTexture('#a88773', '#5c4b41', 5, 2),
+  });
+  const royalBlueWinMat = new THREE.MeshLambertMaterial({ color: 0x1d4ed8 });
+  const pinkCartMat = new THREE.MeshLambertMaterial({ color: 0xf472b6 });
+  const bananaYellowMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+
+  const teaBack = new THREE.Mesh(new THREE.BoxGeometry(10.4, 2.5, 3.6), shopVoidMat);
+  teaBack.position.set(0, 1.25, 0.9);
+  const teaRoof = new THREE.Mesh(new THREE.BoxGeometry(11.0, 0.09, 6.0), tinRustedSheetMat);
+  teaRoof.position.set(0, 2.74, -0.45);
+  teaRoof.rotation.x = 0.21;
+  tinTeaRow.add(teaBack, teaRoof);
+
+  // Signature concrete bricks & weathered wooden planks resting on top of the tin roof sheets
+  [-4.1, -2.4, -0.5, 1.4, 3.3, 4.6].forEach((rx, idx) => {
+    const rw = idx % 2 === 0 ? 0.34 : 0.72;
+    const rh = idx % 2 === 0 ? 0.14 : 0.08;
+    const weight = new THREE.Mesh(
+      new THREE.BoxGeometry(rw, rh, 0.24),
+      idx % 2 === 0 ? concreteMat : woodMat
+    );
+    weight.position.set(rx, 2.26 + (idx % 3) * 0.12, -2.75 + (idx % 2) * 0.45);
+    weight.rotation.x = 0.21;
+    weight.rotation.y = (idx - 2) * 0.14;
+    tinTeaRow.add(weight);
+  });
+
+  // Front blue & yellow posts
+  [-5.1, -2.5, 0.1, 2.7, 5.1].forEach((px, idx) => {
+    const bot = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.25, 6), yellowSteelMat);
+    bot.position.set(px, 0.62, -3.28);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 1.25, 6), bluePipeMat);
+    top.position.set(px, 1.88, -3.28);
+    if (idx === 4) {
+      bot.material = woodMat;
+      top.material = woodMat;
+    }
+    tinTeaRow.add(bot, top);
+  });
+
+  // Low royal-blue concrete curb wall + blue-and-yellow striped benches on both -X and +X sides
+  const teaLowWall = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.68, 0.32), royalBlueWinMat);
+  teaLowWall.position.set(-4.05, 0.34, -2.55);
+  tinTeaRow.add(teaLowWall);
+  const addStripedBench = (bx: number, bz: number, lenX: number, lenZ: number) => {
+    const bg = new THREE.Group();
+    bg.position.set(bx, 0, bz);
+    const topL = new THREE.Mesh(
+      new THREE.BoxGeometry(lenX > lenZ ? lenX : lenX * 0.5, 0.08, lenX > lenZ ? lenZ * 0.5 : lenZ),
+      bluePipeMat
+    );
+    topL.position.set(lenX > lenZ ? 0 : -lenX * 0.25, 0.42, lenX > lenZ ? -lenZ * 0.25 : 0);
+    const topR = new THREE.Mesh(
+      new THREE.BoxGeometry(lenX > lenZ ? lenX : lenX * 0.5, 0.08, lenX > lenZ ? lenZ * 0.5 : lenZ),
+      yellowSteelMat
+    );
+    topR.position.set(lenX > lenZ ? 0 : lenX * 0.25, 0.42, lenX > lenZ ? lenZ * 0.25 : 0);
+    const legs = new THREE.Mesh(new THREE.BoxGeometry(lenX * 0.85, 0.38, lenZ * 0.85), woodMat);
+    legs.position.y = 0.19;
+    bg.add(legs, topL, topR);
+    tinTeaRow.add(bg);
+  };
+  addStripedBench(-2.9, -3.45, 2.35, 0.52);
+  addStripedBench(3.35, -3.15, 0.54, 1.95);
+  addStripedBench(4.05, -3.15, 0.54, 1.95);
+
+  // Center banana & snack table (green/yellow banana hands stacked + glass jar shelf behind)
+  const bananaTable = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.78, 0.72), yellowSteelMat);
+  bananaTable.position.set(-0.2, 0.39, -2.15);
+  tinTeaRow.add(bananaTable);
+  [-0.65, -0.2, 0.25].forEach((bx) => {
+    const bunch = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), bananaYellowMat);
+    bunch.scale.set(1.2, 0.65, 1.0);
+    bunch.position.set(bx, 0.88, -2.18);
+    tinTeaRow.add(bunch);
+  });
+  const teaSnackHang = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.9, 1.45),
+    new THREE.MeshBasicMaterial({ map: createHangingSnacksTexture(), transparent: true, side: THREE.DoubleSide })
+  );
+  teaSnackHang.position.set(-4.3, 1.45, -3.25);
+  teaSnackHang.rotation.y = Math.PI;
+  tinTeaRow.add(teaSnackHang);
+
+  // Maroon/red bicycle on +X corner + pink pitha cart
+  addParkedBikeOrMoto(tinTeaRow, 4.45, -4.05, false, 1.42, 0x991b1b);
+  const pithaCart = new THREE.Group();
+  pithaCart.position.set(4.95, 0, -3.6);
+  const pCartBody = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.82, 0.74), pinkCartMat);
+  pCartBody.position.y = 0.52;
+  const lid = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.2, 0.14, 10),
+    new THREE.MeshLambertMaterial({ color: 0xdc2626 })
+  );
+  lid.position.set(0, 0.98, 0);
+  pithaCart.add(pCartBody, lid);
+  tinTeaRow.add(pithaCart);
+
+  // 4-story crisp white & royal-blue stair-tower building behind the tin stalls (+ unfinished top pillar frame)
+  const whiteBlueHouse = new THREE.Group();
+  whiteBlueHouse.position.set(0.4, 0, 5.8);
+  const wbhBody = new THREE.Mesh(new THREE.BoxGeometry(10.2, 10.6, 5.8), whiteFrameMat);
+  wbhBody.position.set(-0.6, 5.3, 0);
+  const wbhTower = new THREE.Mesh(new THREE.BoxGeometry(2.5, 11.4, 6.1), whiteFrameMat);
+  wbhTower.position.set(4.6, 5.7, -0.2);
+  whiteBlueHouse.add(wbhBody, wbhTower);
+  [3.2, 6.4, 9.6].forEach((wy, idx) => {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.22, 6.1), concreteMat);
+    slab.position.set(-0.6, wy, -0.08);
+    whiteBlueHouse.add(slab);
+    if (idx < 2) {
+      [-3.2, -0.6, 2.0].forEach((wx) => {
+        const bWin = new THREE.Mesh(new THREE.BoxGeometry(1.72, 1.42, 0.16), royalBlueWinMat);
+        bWin.position.set(wx, wy + 1.55, -2.92);
+        whiteBlueHouse.add(bWin);
+      });
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.05, 0.16), royalBlueWinMat);
+      slit.position.set(4.6, wy + 1.5, -3.26);
+      whiteBlueHouse.add(slit);
+    }
+  });
+  [-4.8, -0.6, 3.6].forEach((cx) => {
+    const topStub = new THREE.Mesh(new THREE.BoxGeometry(0.34, 2.4, 0.34), concreteMat);
+    topStub.position.set(cx, 11.8, -2.7);
+    whiteBlueHouse.add(topStub);
+  });
+  const topBeam = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.3, 0.38), concreteMat);
+  topBeam.position.set(-0.6, 12.95, -2.7);
+  whiteBlueHouse.add(topBeam);
+  tinTeaRow.add(whiteBlueHouse);
+  opp.add(tinTeaRow);
+
+  // -------------------------------------------------------------------------
+  // 21. IFIC BANK & শামীম ভাইয়ের হোটেল + EXPOSED RED-BRICK WING (ডেন্টাল-চেম্বার, জাকিয়া ফার্মেসী, ইউনুচ স্টোর) (+66.4 to +84.2)
+  // -------------------------------------------------------------------------
+  const ificBldg = new THREE.Group();
+  ificBldg.position.set(75.3, 0.24, shopBaseZ);
+  const creamPlasterMat = new THREE.MeshLambertMaterial({ color: 0xe7e2d7 });
+  const exposedBrickMat = new THREE.MeshLambertMaterial({ map: createExposedBrickConcreteTexture(4, 2) });
+
+  // -X Right Half (cream plaster, width 10.2m: -8.8 .. +1.4) + +X Left Wing (exposed red brick, width 7.4m: +1.4 .. +8.8)
+  const ificCreamBody = new THREE.Mesh(new THREE.BoxGeometry(10.2, 6.8, 6.4), creamPlasterMat);
+  ificCreamBody.position.set(-3.7, 3.4, 0);
+  const ificBrickBody = new THREE.Mesh(new THREE.BoxGeometry(7.4, 6.8, 6.4), exposedBrickMat);
+  ificBrickBody.position.set(5.1, 3.4, 0);
+  ificBldg.add(ificCreamBody, ificBrickBody);
+
+  // Shared open 3rd-floor unfinished concrete pillar frame & wide flat roof slab
+  const ificRoofSlab = new THREE.Mesh(new THREE.BoxGeometry(18.0, 0.34, 7.1), concreteMat);
+  ificRoofSlab.position.set(0, 10.1, -0.25);
+  ificBldg.add(ificRoofSlab);
+  [-8.5, -4.4, -0.2, 4.0, 8.4].forEach((px) => {
+    [-3.15, 2.8].forEach((pz) => {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.25, 0.42), concreteMat);
+      col.position.set(px, 8.45, pz);
+      ificBldg.add(col);
     });
   });
-  [-3.2, 0.2, 3.4].forEach((sx) => {
-    const sh = new THREE.Mesh(new THREE.BoxGeometry(2.7, 2.4, 0.18), concreteMat);
-    sh.position.set(sx, 1.2, -3.14);
-    southWhiteBldg.add(sh);
+
+  // Exposed-brick 2F piers & brick parapet wall + Grameenphone "১ নম্বর নেটওয়ার্ক" wall sign + laundry line (+X wing)
+  [2.1, 5.2, 8.3].forEach((bx) => {
+    const bPier = new THREE.Mesh(new THREE.BoxGeometry(0.95, 3.55, 0.55), exposedBrickMat);
+    bPier.position.set(bx, 5.15, -3.28);
+    ificBldg.add(bPier);
   });
-  opp.add(southWhiteBldg);
+  const brickParapet2F = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.35, 0.35), exposedBrickMat);
+  brickParapet2F.position.set(5.2, 7.45, -3.18);
+  const gpWallSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.55, 0.92),
+    new THREE.MeshBasicMaterial({ map: createGrameenphoneSignTexture() })
+  );
+  gpWallSign.position.set(3.65, 3.92, -3.38);
+  gpWallSign.rotation.y = Math.PI;
+  const gpBalcWin = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.45, 0.14), shopVoidMat);
+  gpBalcWin.position.set(3.65, 5.2, -3.22);
+  const gpLaundry = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 0.06), clothTarpMat);
+  gpLaundry.position.set(3.8, 4.95, -3.32);
+  ificBldg.add(brickParapet2F, gpWallSign, gpBalcWin, gpLaundry);
+
+  // IFIC 2F fascia + 3 posters + remittance board + perpendicular blade sign + 3 white AC units (-X half)
+  const ificFascia = new THREE.Mesh(
+    new THREE.PlaneGeometry(9.8, 1.0),
+    new THREE.MeshBasicMaterial({ map: createIficBankFasciaTexture() })
+  );
+  ificFascia.position.set(-3.7, 6.28, -3.25);
+  ificFascia.rotation.y = Math.PI;
+  const ificPosters = new THREE.Mesh(
+    new THREE.PlaneGeometry(9.6, 2.2),
+    new THREE.MeshBasicMaterial({ map: createIficPosterTrioTexture() })
+  );
+  ificPosters.position.set(-3.7, 4.6, -3.24);
+  ificPosters.rotation.y = Math.PI;
+  const ificRemit = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 1.08),
+    new THREE.MeshBasicMaterial({ map: createIficRemittanceBoardTexture() })
+  );
+  ificRemit.position.set(-6.6, 3.95, -3.32);
+  ificRemit.rotation.y = Math.PI;
+
+  const ificBladeTex = createIficBladeSignTexture();
+  const ificBladeFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.35, 0.95), whiteFrameMat);
+  ificBladeFrame.position.set(-8.95, 4.75, -3.55);
+  const ificBladeF1 = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.92, 1.3),
+    new THREE.MeshBasicMaterial({ map: ificBladeTex })
+  );
+  ificBladeF1.position.set(-9.03, 4.75, -3.55);
+  ificBladeF1.rotation.y = -Math.PI / 2;
+  const ificBladeF2 = ificBladeF1.clone();
+  ificBladeF2.position.x = -8.87;
+  ificBladeF2.rotation.y = Math.PI / 2;
+  [-1.6, 0.2, 2.0].forEach((az) => {
+    const ac = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.54, 0.78), whiteFrameMat);
+    ac.position.set(-9.0, 5.1, az);
+    ificBldg.add(ac);
+  });
+
+  // Ground floor (-X right): শামীম ভাইয়ের হোটেল + food showcase + table + corrugated tin awning
+  const shamimVoid = new THREE.Mesh(new THREE.BoxGeometry(9.8, 2.55, 0.5), shopVoidMat);
+  shamimVoid.position.set(-3.7, 1.28, -3.02);
+  const shamimAwning = new THREE.Mesh(new THREE.BoxGeometry(10.1, 0.09, 2.6), tinSilverRoofMat);
+  shamimAwning.position.set(-3.75, 2.86, -4.3);
+  shamimAwning.rotation.x = 0.22;
+  const shamimSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.65, 1.08),
+    new THREE.MeshBasicMaterial({ map: createShamimHotelBannerTexture() })
+  );
+  shamimSign.position.set(-1.35, 2.95, -3.32);
+  shamimSign.rotation.y = Math.PI;
+  const nirapodSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.6, 0.55),
+    new THREE.MeshBasicMaterial({ map: createShopFacadeBannerTexture('নিরাপদ', 'ফাস্ট ফুড এন্ড জুস কর্নার', '#f1f5f9', '#0f172a', '#16a34a') })
+  );
+  nirapodSign.position.set(-6.6, 3.05, -3.32);
+  nirapodSign.rotation.y = Math.PI;
+  const foodCounter = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.96, 0.72), whiteFrameMat);
+  foodCounter.position.set(-4.6, 0.48, -4.25);
+  const shamimTable = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.74, 0.75), woodMat);
+  shamimTable.position.set(-3.1, 0.37, -4.65);
+
+  // Ground floor (+X left exposed-brick wing): ডেন্টাল-চেম্বার, মেসার্স জাকিয়া ফার্মেসী (+ রকেট valance), ইউনুচ স্টোর
+  const wingVoid = new THREE.Mesh(new THREE.BoxGeometry(7.3, 2.55, 0.5), shopVoidMat);
+  wingVoid.position.set(5.1, 1.28, -3.02);
+  const dentalBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.45, 1.12),
+    new THREE.MeshBasicMaterial({ map: createDentalChamberBannerTexture() })
+  );
+  dentalBanner.position.set(1.65, 2.95, -3.32);
+  dentalBanner.rotation.y = Math.PI;
+  const jakiaBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.05, 1.12),
+    new THREE.MeshBasicMaterial({ map: createJakiaPharmacyBannerTexture() })
+  );
+  jakiaBanner.position.set(3.95, 2.95, -3.32);
+  jakiaBanner.rotation.y = Math.PI;
+  const yunuchBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.35, 1.12),
+    new THREE.MeshBasicMaterial({ map: createYunuchStoreBannerTexture() })
+  );
+  yunuchBanner.position.set(7.15, 2.95, -3.32);
+  yunuchBanner.rotation.y = Math.PI;
+
+  const yunuchShutter = new THREE.Mesh(
+    new THREE.BoxGeometry(2.8, 2.35, 0.16),
+    new THREE.MeshLambertMaterial({ color: 0x78350f })
+  );
+  yunuchShutter.position.set(7.2, 1.18, -3.08);
+  const wingAwning = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.09, 2.55), tinSilverRoofMat);
+  wingAwning.position.set(5.6, 2.84, -4.28);
+  wingAwning.rotation.x = 0.22;
+  const rocketValance = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.65, 0.72),
+    new THREE.MeshBasicMaterial({ map: createRocketValanceBannerTexture(), side: THREE.DoubleSide })
+  );
+  rocketValance.position.set(4.55, 2.18, -5.38);
+  rocketValance.rotation.y = Math.PI;
+  const freeFlag = new THREE.Mesh(
+    new THREE.BoxGeometry(0.45, 1.18, 0.05),
+    new THREE.MeshBasicMaterial({ map: createShopFacadeBannerTexture('ফ্রি', 'বিকাশ পে', '#dc2626', '#ffffff', '#1d4ed8') })
+  );
+  freeFlag.position.set(1.55, 1.85, -4.15);
+  const wingSnacks = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.9, 1.42),
+    new THREE.MeshBasicMaterial({ map: createHangingSnacksTexture(), transparent: true, side: THREE.DoubleSide })
+  );
+  wingSnacks.position.set(2.85, 1.65, -4.65);
+  wingSnacks.rotation.y = Math.PI;
+
+  [-8.3, -4.6, -0.9, 2.4, 4.9, 7.6].forEach((px, idx) => {
+    const bBot = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.25, 6), yellowSteelMat);
+    bBot.position.set(px, 0.62, -5.42);
+    const bTop = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.055, 1.32, 6),
+      idx % 2 === 0 ? bluePipeMat : yellowSteelMat
+    );
+    bTop.position.set(px, 1.9, -5.42);
+    ificBldg.add(bBot, bTop);
+  });
+
+  // Red bicycle & maroon motorcycle outside ইউনুচ স্টোর / জাকিয়া ফার্মেসী (003826)
+  addParkedBikeOrMoto(ificBldg, 7.45, -5.85, false, 1.48, 0x991b1b);
+  addParkedBikeOrMoto(ificBldg, 4.75, -6.05, true, 1.28, 0x7f1d1d);
+
+  ificBldg.add(
+    ificFascia,
+    ificPosters,
+    ificRemit,
+    ificBladeFrame,
+    ificBladeF1,
+    ificBladeF2,
+    shamimVoid,
+    shamimAwning,
+    shamimSign,
+    nirapodSign,
+    foodCounter,
+    shamimTable,
+    wingVoid,
+    dentalBanner,
+    jakiaBanner,
+    yunuchBanner,
+    yunuchShutter,
+    wingAwning,
+    rocketValance,
+    freeFlag,
+    wingSnacks
+  );
+  opp.add(ificBldg);
+
+  // 3-Transformer concrete pole at opp x = +66.4 with yellow/black "ফুড চয়েস হোটেল এন্ড রেস্টুরেন্ট" board
+  addPoleWithTransformers(66.4, roadEdgeZ + 1.25, 12, true);
+  const foodChoiceBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(1.48, 0.98, 0.08),
+    new THREE.MeshBasicMaterial({ map: createFoodChoicePolePosterTexture() })
+  );
+  foodChoiceBoard.position.set(66.4, 2.45, roadEdgeZ + 1.02);
+  foodChoiceBoard.rotation.y = Math.PI;
+  opp.add(foodChoiceBoard);
+
+  // -------------------------------------------------------------------------
+  // 22. 2-STORY RAW-CEMENT BUILDING: LAB-CONCERN + চাউলের আড়ৎ + ASTORIA CAMPUS + TWIN AIRTEL (উজ্জ্বল টি স্টোর) (+85.0 to +99.4)
+  // -------------------------------------------------------------------------
+  const rawCementBldg = new THREE.Group();
+  rawCementBldg.position.set(92.2, 0.24, shopBaseZ);
+  const rawCementMat = new THREE.MeshLambertMaterial({ color: 0xa6a39c });
+  const picketWhiteMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+  const redPostMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
+
+  const rcBody = new THREE.Mesh(new THREE.BoxGeometry(14.2, 6.8, 6.4), rawCementMat);
+  rcBody.position.set(0, 3.4, 0);
+  rawCementBldg.add(rcBody);
+
+  // Two protruding 2F raw concrete balcony sunshade bays + laundry clothes on left (+X) balcony railing
+  [-3.55, 3.55].forEach((bx, bIdx) => {
+    const topHood = new THREE.Mesh(new THREE.BoxGeometry(6.3, 0.24, 1.35), rawCementMat);
+    topHood.position.set(bx, 6.65, -3.72);
+    const botSlab = new THREE.Mesh(new THREE.BoxGeometry(6.3, 0.22, 1.35), rawCementMat);
+    botSlab.position.set(bx, 3.45, -3.72);
+    [-2.98, 2.98].forEach((cx) => {
+      const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.15, 1.35), rawCementMat);
+      cheek.position.set(bx + cx, 5.05, -3.72);
+      rawCementBldg.add(cheek);
+    });
+    const backWin = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.85, 0.16), shopVoidMat);
+    backWin.position.set(bx, 5.05, -3.22);
+    const stub = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.15, 0.32), rawCementMat);
+    stub.position.set(bx - 2.6, 7.32, -3.2);
+    rawCementBldg.add(topHood, botSlab, backWin, stub);
+    if (bIdx === 1) {
+      const redLungi = new THREE.Mesh(
+        new THREE.BoxGeometry(1.15, 1.18, 0.06),
+        new THREE.MeshLambertMaterial({ color: 0xdc2626 })
+      );
+      redLungi.position.set(bx + 0.5, 4.35, -4.38);
+      const whiteShirt = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.65, 0.06), whiteFrameMat);
+      whiteShirt.position.set(bx - 0.85, 4.65, -4.38);
+      const balcRailWall = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.88, 0.16), rawCementMat);
+      balcRailWall.position.set(bx, 3.88, -4.32);
+      rawCementBldg.add(redLungi, whiteShirt, balcRailWall);
+    }
+  });
+
+  // -X Right End (closest to ইউনুচ স্টোর): LAB-CONCERN + মায়ের দোয়া চাউলের আড়ৎ + blue shutter + stacked red gas cylinders
+  const labConcernSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.1, 0.68),
+    new THREE.MeshBasicMaterial({ map: createLabConcernBannerTexture() })
+  );
+  labConcernSign.position.set(-5.15, 3.12, -3.35);
+  labConcernSign.rotation.y = Math.PI;
+  const chaulSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 0.72),
+    new THREE.MeshBasicMaterial({ map: createChaulerArothBannerTexture() })
+  );
+  chaulSign.position.set(-5.15, 2.25, -3.36);
+  chaulSign.rotation.y = Math.PI;
+  const chaulShutter = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.1, 0.18), blueGlassMat);
+  chaulShutter.position.set(-5.45, 1.05, -3.22);
+  [-5.95, -5.5].forEach((gx) => {
+    const cyl = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.16, 0.68, 10),
+      new THREE.MeshLambertMaterial({ color: 0xdc2626 })
+    );
+    cyl.position.set(gx, 0.34, -4.1);
+    rawCementBldg.add(cyl);
+  });
+
+  // Center-Right (-X): Astoria Campus (round green crest + white plate) + olive-beige striped awning + white picket fence + Pepsi fridge
+  const astoriaLogo = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.22, 1.48),
+    new THREE.MeshBasicMaterial({ map: createAstoriaCampusSignTexture() })
+  );
+  astoriaLogo.position.set(-1.65, 4.95, -3.28);
+  astoriaLogo.rotation.y = Math.PI;
+  const astoriaVent = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.25, 0.12), shopVoidMat);
+  astoriaVent.position.set(-1.65, 6.18, -3.25);
+  const stripedAwning = new THREE.Mesh(
+    new THREE.BoxGeometry(3.85, 0.1, 2.15),
+    new THREE.MeshLambertMaterial({ map: createStripedAwningTexture('#f5f0e6', '#a39b7d', 5) })
+  );
+  stripedAwning.position.set(-1.85, 2.65, -4.18);
+  stripedAwning.rotation.x = 0.34;
+  const astoriaVoid = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.45, 0.4), shopVoidMat);
+  astoriaVoid.position.set(-1.85, 1.22, -3.05);
+  const picketRail = new THREE.Mesh(new THREE.BoxGeometry(3.65, 0.08, 0.08), picketWhiteMat);
+  picketRail.position.set(-3.1, 0.62, -5.35);
+  rawCementBldg.add(picketRail);
+  for (let px = -4.8; px <= -1.4; px += 0.3) {
+    const pkt = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.88, 0.05), picketWhiteMat);
+    pkt.position.set(px, 0.44, -5.35);
+    rawCementBldg.add(pkt);
+  }
+  const blueFridge = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.72, 0.68), royalBlueWinMat);
+  blueFridge.position.set(0.15, 0.86, -4.45);
+  addParkedBikeOrMoto(rawCementBldg, -3.05, -5.65, true, 1.25, 0x0f172a);
+
+  // +X Left Half: Twin red-orange "airtel · উজ্জ্বল টি স্টোর" banners + dense hanging snacks + red MILKI chest freezer
+  const ujjolVoid = new THREE.Mesh(new THREE.BoxGeometry(6.7, 2.45, 0.5), shopVoidMat);
+  ujjolVoid.position.set(3.65, 1.22, -3.05);
+  const ujjolRoof = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.1, 2.55), tinSilverRoofMat);
+  ujjolRoof.position.set(3.65, 2.82, -4.25);
+  ujjolRoof.rotation.x = 0.22;
+  const airtelTex = createUjjolTeaAirtelBannerTexture();
+  [1.95, 5.25].forEach((ax) => {
+    const ab = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.25, 1.02),
+      new THREE.MeshBasicMaterial({ map: airtelTex })
+    );
+    ab.position.set(ax, 2.58, -5.42);
+    ab.rotation.y = Math.PI;
+    rawCementBldg.add(ab);
+  });
+  [0.65, 3.65, 6.75].forEach((px, idx) => {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.055, 2.55, 6),
+      idx % 2 === 0 ? redPostMat : yellowSteelMat
+    );
+    post.position.set(px, 1.28, -5.38);
+    rawCementBldg.add(post);
+  });
+  [1.05, 2.05, 4.35, 5.55].forEach((hx) => {
+    const sn = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.88, 1.55),
+      new THREE.MeshBasicMaterial({ map: createHangingSnacksTexture(), transparent: true, side: THREE.DoubleSide })
+    );
+    sn.position.set(hx, 1.45, -5.12);
+    sn.rotation.y = Math.PI;
+    rawCementBldg.add(sn);
+  });
+  const milkiFreezer = new THREE.Mesh(
+    new THREE.BoxGeometry(1.12, 0.84, 0.64),
+    new THREE.MeshLambertMaterial({ color: 0xdc2626 })
+  );
+  milkiFreezer.position.set(3.45, 0.42, -4.45);
+
+  rawCementBldg.add(
+    labConcernSign,
+    chaulSign,
+    chaulShutter,
+    astoriaLogo,
+    astoriaVent,
+    stripedAwning,
+    astoriaVoid,
+    blueFridge,
+    ujjolVoid,
+    ujjolRoof,
+    milkiFreezer
+  );
+  opp.add(rawCementBldg);
+
+  // -------------------------------------------------------------------------
+  // 23. 2-STORY RAW-CEMENT STAIR TOWER & GRILLE BALCONY ("আপন হোটেল") + COUNTER & MOTO (+99.6 to +109.0)
+  // -------------------------------------------------------------------------
+  const aponBldg = new THREE.Group();
+  aponBldg.position.set(104.3, 0.24, shopBaseZ);
+  const aponBody = new THREE.Mesh(new THREE.BoxGeometry(9.2, 6.9, 6.2), rawCementMat);
+  aponBody.position.set(0, 3.45, 0);
+  // Protruding -X stairwell tower with narrow vertical royal-blue slit window
+  const aponStairTower = new THREE.Mesh(new THREE.BoxGeometry(2.65, 7.6, 6.6), rawCementMat);
+  aponStairTower.position.set(-3.1, 3.8, -0.22);
+  const aponBlueSlit = new THREE.Mesh(new THREE.BoxGeometry(0.68, 2.2, 0.16), royalBlueWinMat);
+  aponBlueSlit.position.set(-3.1, 5.1, -3.54);
+  // 2F +X grille balcony with concrete bottom wall + draped cloth tarp
+  const aponBalc = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.95, 0.95), rawCementMat);
+  aponBalc.position.set(1.3, 3.8, -3.45);
+  const aponTarp = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.35, 0.08), clothTarpMat);
+  aponTarp.position.set(0.1, 5.05, -3.88);
+  aponBldg.add(aponBody, aponStairTower, aponBlueSlit, aponBalc, aponTarp);
+  for (let gx = -1.4; gx <= 3.9; gx += 0.42) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.035, 1.9, 0.035), steelGrilleMat);
+    bar.position.set(gx, 5.2, -3.85);
+    aponBldg.add(bar);
+  }
+
+  // Ground: আপন হোটেল upper banner + orange food photo sign + tin awning + lower counter panel + motorcycle
+  const aponVoid = new THREE.Mesh(new THREE.BoxGeometry(8.8, 2.45, 0.5), shopVoidMat);
+  aponVoid.position.set(0, 1.22, -3.05);
+  const aponRoof = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.1, 2.55), tinSilverRoofMat);
+  aponRoof.position.set(0, 2.82, -4.3);
+  aponRoof.rotation.x = 0.22;
+  const aponSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.85, 1.05),
+    new THREE.MeshBasicMaterial({ map: createAponHotelBannerTexture() })
+  );
+  aponSign.position.set(-1.6, 2.6, -5.45);
+  aponSign.rotation.y = Math.PI;
+  const aponPhotoSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.85, 1.02),
+    new THREE.MeshBasicMaterial({ map: createBoishakhiHotelBannerTexture() })
+  );
+  aponPhotoSign.position.set(1.85, 2.58, -5.45);
+  aponPhotoSign.rotation.y = Math.PI;
+  [-4.2, -1.2, 1.6, 4.3].forEach((px, idx) => {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.055, 2.55, 6),
+      idx % 2 === 0 ? bluePipeMat : yellowSteelMat
+    );
+    post.position.set(px, 1.28, -5.38);
+    aponBldg.add(post);
+  });
+  const aponCounter = new THREE.Mesh(
+    new THREE.BoxGeometry(2.2, 0.88, 0.65),
+    new THREE.MeshBasicMaterial({ map: createAponHotelBannerTexture() })
+  );
+  aponCounter.position.set(-0.2, 0.44, -4.65);
+  addParkedBikeOrMoto(aponBldg, 1.15, -5.95, true, 1.15, 0x111827);
+  aponBldg.add(aponVoid, aponRoof, aponSign, aponPhotoSign, aponCounter);
+  opp.add(aponBldg);
+  addPoleWithTransformers(102.4, roadEdgeZ + 1.35, 13, false);
+
+  // -------------------------------------------------------------------------
+  // 24. 2-STORY EXPOSED RED-BRICK BUILDING WITH DOUBLE STEPS, CENTER RAMP & JONY STATIONERY (+109.6 to +124.4)
+  // -------------------------------------------------------------------------
+  const jonyBldg = new THREE.Group();
+  jonyBldg.position.set(117.0, 0.24, shopBaseZ);
+  const jonyBlueTinMat = new THREE.MeshLambertMaterial({
+    map: createCorrugatedTinTexture('#1d4ed8', '#1e40af', 4, 2),
+  });
+  const jonyGreenShutterMat = new THREE.MeshLambertMaterial({ color: 0x15803d });
+
+  // Ground concrete base + 2F exposed brick bays + concrete lintel/roof beam bands + rebar stubs
+  const jbBase = new THREE.Mesh(new THREE.BoxGeometry(14.8, 3.85, 6.4), concreteMat);
+  jbBase.position.set(0, 1.92, 0);
+  const jbUpperL = new THREE.Mesh(new THREE.BoxGeometry(5.1, 3.4, 6.4), exposedBrickMat);
+  jbUpperL.position.set(-4.85, 5.55, 0);
+  const jbUpperR = new THREE.Mesh(new THREE.BoxGeometry(5.1, 3.4, 6.4), exposedBrickMat);
+  jbUpperR.position.set(4.85, 5.55, 0);
+  const jbUpperC = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.4, 5.8), exposedBrickMat);
+  jbUpperC.position.set(0, 5.55, 0.3);
+  const jbBeamBand = new THREE.Mesh(new THREE.BoxGeometry(15.0, 0.55, 6.55), rawCementMat);
+  jbBeamBand.position.set(0, 4.02, -0.05);
+  const jbRoofParapet = new THREE.Mesh(new THREE.BoxGeometry(15.0, 0.58, 6.55), rawCementMat);
+  jbRoofParapet.position.set(0, 7.52, -0.05);
+  jonyBldg.add(jbBase, jbUpperL, jbUpperR, jbUpperC, jbBeamBand, jbRoofParapet);
+
+  [-7.0, -2.4, 2.4, 7.0].forEach((rx) => {
+    const stub = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.85, 0.32), rawCementMat);
+    stub.position.set(rx, 8.2, -3.0);
+    jonyBldg.add(stub);
+  });
+  // Twin vertical white PVC drain pipes on -X corner wall
+  [-7.18, -7.02].forEach((px) => {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 6.8, 6), whiteFrameMat);
+    pipe.position.set(px, 3.4, -3.26);
+    jonyBldg.add(pipe);
+  });
+
+  // 2F diamond-and-ring SS grille on -X balcony & SS-barred window on +X bay
+  [-4.85, 4.85].forEach((wx, idx) => {
+    const wVoid = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.85, 0.18), shopVoidMat);
+    wVoid.position.set(wx, 5.45, -3.22);
+    jonyBldg.add(wVoid);
+    for (let gy = -0.6; gy <= 0.61; gy += 0.34) {
+      const hBar = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.035, 0.04), steelGrilleMat);
+      hBar.position.set(wx, 5.45 + gy, -3.32);
+      jonyBldg.add(hBar);
+    }
+    for (let gx = -1.4; gx <= 1.41; gx += 0.7) {
+      const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.035, 1.85, 0.04), steelGrilleMat);
+      vBar.position.set(wx + gx, 5.45, -3.32);
+      jonyBldg.add(vBar);
+      if (idx === 0) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.024, 5, 10), steelGrilleMat);
+        ring.position.set(wx + gx, 5.25, -3.34);
+        jonyBldg.add(ring);
+      }
+    }
+  });
+
+  // Two wide 6-step concrete stair flights flanking steep central concrete ramp
+  for (let st = 0; st < 6; st++) {
+    const sh = (st + 1) * 0.16;
+    const treadR = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.17, 2.2 - st * 0.32), concreteMat);
+    treadR.position.set(-0.9, sh - 0.08, -4.3 + st * 0.16);
+    const treadL = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.17, 2.2 - st * 0.32), concreteMat);
+    treadL.position.set(4.5, sh - 0.08, -4.3 + st * 0.16);
+    jonyBldg.add(treadR, treadL);
+  }
+  const centerRamp = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.18, 2.2), concreteMat);
+  centerRamp.position.set(1.75, 0.48, -4.25);
+  centerRamp.rotation.x = -0.38;
+  // Dark under-stair brick void & scattered rubble on -X side under অপুর হোটেল
+  const underStairVoid = new THREE.Mesh(new THREE.BoxGeometry(4.1, 1.12, 1.65), shopVoidMat);
+  underStairVoid.position.set(-4.75, 0.56, -4.15);
+  jonyBldg.add(centerRamp, underStairVoid);
+
+  // -X Bay ("অপুর হোটেল"): Blue corrugated awning on red posts + cream shutter + hanging banner
+  const opuShutter = new THREE.Mesh(new THREE.BoxGeometry(4.1, 2.35, 0.18), creamPlasterMat);
+  opuShutter.position.set(-4.85, 2.15, -3.22);
+  const opuAwning = new THREE.Mesh(new THREE.BoxGeometry(4.65, 0.1, 2.15), jonyBlueTinMat);
+  opuAwning.position.set(-4.85, 3.25, -4.18);
+  opuAwning.rotation.x = 0.24;
+  [-6.95, -2.75].forEach((px) => {
+    const rPost = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.85, 6), redPostMat);
+    rPost.position.set(px, 1.42, -5.12);
+    jonyBldg.add(rPost);
+  });
+  const opuBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.4, 1.0),
+    new THREE.MeshBasicMaterial({ map: createOpurHotelBannerTexture(), side: THREE.DoubleSide })
+  );
+  opuBanner.position.set(-4.85, 1.62, -4.95);
+  opuBanner.rotation.y = Math.PI;
+
+  // Center Bay: Collapsible gate void + yellow "ভাড়া দেওয়া হইবে" banner + glowing yellow bulb on pier
+  const centerGate = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.45, 0.3), shopVoidMat);
+  centerGate.position.set(0.2, 2.15, -3.12);
+  const bharaBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.45, 0.85),
+    new THREE.MeshBasicMaterial({ map: createBharadewaBannerTexture() })
+  );
+  bharaBanner.position.set(0.2, 3.05, -3.45);
+  bharaBanner.rotation.y = Math.PI;
+  const wallLamp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.28, 0.14), bananaYellowMat);
+  wallLamp.position.set(2.1, 2.85, -3.32);
+
+  // +X Bay ("জনি স্টেশনারী এন্ড কনফেকশনারী শপ"): Green shutter + green paneled door + wooden porch platform + wide banner
+  const jonyShutter = new THREE.Mesh(new THREE.BoxGeometry(3.1, 2.35, 0.18), jonyGreenShutterMat);
+  jonyShutter.position.set(4.1, 2.15, -3.22);
+  const jonyDoor = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.25, 0.16), jonyGreenShutterMat);
+  jonyDoor.position.set(6.25, 2.1, -3.22);
+  const jonyWoodDeck = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.14, 1.25), woodMat);
+  jonyWoodDeck.position.set(6.15, 1.05, -3.85);
+  const jonyBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.1, 1.0),
+    new THREE.MeshBasicMaterial({ map: createJonyStationeryBannerTexture() })
+  );
+  jonyBanner.position.set(4.85, 3.68, -3.32);
+  jonyBanner.rotation.y = Math.PI;
+
+  jonyBldg.add(
+    opuShutter,
+    opuAwning,
+    opuBanner,
+    centerGate,
+    bharaBanner,
+    wallLamp,
+    jonyShutter,
+    jonyDoor,
+    jonyWoodDeck,
+    jonyBanner
+  );
+  opp.add(jonyBldg);
+
+  // -------------------------------------------------------------------------
+  // 25. TIN CRATE SHED (RIDGE PLANKS, DIAGONAL CRATE RACK, RED TUBS) + SLENDER SAPLING + 3F WHITE/BLUE BACKDROP (+125.0 to +135.8)
+  // -------------------------------------------------------------------------
+  const crateShedGrp = new THREE.Group();
+  crateShedGrp.position.set(130.4, 0.24, shopBaseZ - 1.2);
+  const shedBack = new THREE.Mesh(new THREE.BoxGeometry(7.0, 2.25, 3.4), shopVoidMat);
+  shedBack.position.set(0.3, 1.12, 0.4);
+  const shedRoofL = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.08, 4.4), tinSilverRoofMat);
+  shedRoofL.position.set(-1.55, 2.48, -0.2);
+  shedRoofL.rotation.z = 0.26;
+  const shedRoofR = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.08, 4.4), tinSilverRoofMat);
+  shedRoofR.position.set(2.25, 2.48, -0.2);
+  shedRoofR.rotation.z = -0.26;
+  // Wood plank & bricks weighing down pitched tin roof ridge
+  const ridgeLog = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.11, 0.34), woodMat);
+  ridgeLog.position.set(0.25, 2.65, -1.65);
+  const ridgeBrick = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.2), concreteMat);
+  ridgeBrick.position.set(-1.35, 2.42, -2.05);
+  crateShedGrp.add(shedBack, shedRoofL, shedRoofR, ridgeLog, ridgeBrick);
+
+  // Horizontal slatted wooden crate rack + diagonal braces + white & red woven sacks outside corner
+  [-0.25, 3.15].forEach((rx) => {
+    const rackPost = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.75, 0.1), woodMat);
+    rackPost.position.set(rx, 0.88, -2.25);
+    crateShedGrp.add(rackPost);
+  });
+  for (let sy = 0.32; sy <= 1.6; sy += 0.26) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(3.55, 0.08, 0.06), woodMat);
+    slat.position.set(1.45, sy, -2.28);
+    crateShedGrp.add(slat);
+  }
+  const crateDiag = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.35, 0.06), woodMat);
+  crateDiag.position.set(1.45, 0.95, -2.32);
+  crateDiag.rotation.z = 0.72;
+  const rackInnerTarp = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.75, 0.6), whiteFrameMat);
+  rackInnerTarp.position.set(1.45, 0.45, -1.75);
+  const redSack = new THREE.Mesh(
+    new THREE.BoxGeometry(0.38, 0.54, 0.34),
+    new THREE.MeshLambertMaterial({ color: 0xdc2626 })
+  );
+  redSack.position.set(3.25, 0.27, -2.45);
+  const whiteSack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.62, 0.36), whiteFrameMat);
+  whiteSack.position.set(3.75, 0.31, -2.45);
+  whiteSack.rotation.z = -0.14;
+  crateShedGrp.add(crateDiag, rackInnerTarp, redSack, whiteSack);
+
+  // Wooden table with 3 bright red plastic basins/tubs + silver pot + red plastic stool + slender corner tree
+  const tubTable = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.68, 0.76), woodMat);
+  tubTable.position.set(-3.15, 0.34, -2.35);
+  [-3.68, -3.15, -2.62].forEach((tx, idx) => {
+    const tub = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.17, 0.22, 10),
+      idx === 1 ? steelGrilleMat : new THREE.MeshLambertMaterial({ color: 0xdc2626 })
+    );
+    tub.position.set(tx, 0.78, -2.35);
+    crateShedGrp.add(tub);
+  });
+  const redStool = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.42, 0.32),
+    new THREE.MeshLambertMaterial({ color: 0xef4444 })
+  );
+  redStool.position.set(-1.65, 0.21, -2.35);
+  const cornerTree = buildBangladeshiTreeMesh('raintree', 0.76);
+  cornerTree.position.set(-3.85, 0, -2.85);
+  crateShedGrp.add(tubTable, redStool, cornerTree);
+
+  // Backdrop 3-story crisp white house with royal-blue windows & brick rooftop room
+  const whiteHouse3F = new THREE.Group();
+  whiteHouse3F.position.set(0.2, 0, 6.4);
+  const wh3Body = new THREE.Mesh(new THREE.BoxGeometry(9.6, 9.6, 5.8), whiteFrameMat);
+  wh3Body.position.y = 4.8;
+  const wh3TopRoom = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.4, 3.6), brickMat);
+  wh3TopRoom.position.set(2.0, 10.8, 0.6);
+  whiteHouse3F.add(wh3Body, wh3TopRoom);
+  [3.2, 6.4, 9.5].forEach((wy, idx) => {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.22, 6.2), concreteMat);
+    slab.position.set(0, wy, -0.1);
+    whiteHouse3F.add(slab);
+    if (idx < 2) {
+      [-2.8, 0.4, 3.2].forEach((wx) => {
+        const bWin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.45, 0.16), royalBlueWinMat);
+        bWin.position.set(wx, wy + 1.55, -2.94);
+        whiteHouse3F.add(bWin);
+      });
+    }
+  });
+  crateShedGrp.add(whiteHouse3F);
+  opp.add(crateShedGrp);
+
+  // -------------------------------------------------------------------------
+  // 26. 2-STORY CREAM BUILDING ("বৈশাখী হোটেল এন্ড রেস্টুরেন্ট") + YELLOW CHATAI BALCONY + TIN STALL + UDVASH TREE (+137.0 to +153.2)
+  // -------------------------------------------------------------------------
+  const boishakhiGrp = new THREE.Group();
+  boishakhiGrp.position.set(143.6, 0.24, shopBaseZ);
+  const bambooMat = new THREE.MeshLambertMaterial({ color: 0xc29327 });
+
+  // 2F cream building body (width 9.8m, centered at x = -1.8 -> opp +136.9..+146.7)
+  const bkBody = new THREE.Mesh(new THREE.BoxGeometry(9.8, 6.85, 6.2), creamPlasterMat);
+  bkBody.position.set(-1.8, 3.42, 0);
+  const bkBalcRail = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.92, 0.22), creamPlasterMat);
+  bkBalcRail.position.set(-1.1, 3.95, -3.72);
+  const bkRoofOverhang = new THREE.Mesh(new THREE.BoxGeometry(10.1, 0.26, 1.25), creamPlasterMat);
+  bkRoofOverhang.position.set(-1.8, 6.75, -3.45);
+  // Twin dark ventilation slits on -X upper wall + diagonal white PVC pipe + white-wrapped sapling on -X corner
+  const bkVent = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.14), shopVoidMat);
+  bkVent.position.set(-5.3, 6.1, -3.14);
+  const bkPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 5.2, 6), whiteFrameMat);
+  bkPipe.position.set(-6.72, 3.6, -2.8);
+  const bkSapling = buildRoadsideBushMesh('sapling', 1.25, 42);
+  bkSapling.position.set(-6.75, 0, -3.4);
+  boishakhiGrp.add(bkBody, bkBalcRail, bkRoofOverhang, bkVent, bkPipe, bkSapling);
+
+  // 3 yellow-ochre bamboo chick screens (chatai) + green curtain + vertical steel bars across 2F balcony
+  [-2.6, -0.8, 0.9].forEach((cx, idx) => {
+    const chatai = new THREE.Mesh(
+      new THREE.BoxGeometry(1.45, 1.85, 0.08),
+      idx === 1 ? jonyGreenShutterMat : bambooMat
+    );
+    chatai.position.set(cx, 5.15, -3.28);
+    boishakhiGrp.add(chatai);
+  });
+  for (let gx = -4.4; gx <= 2.21; gx += 0.38) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.032, 1.88, 0.032), steelGrilleMat);
+    bar.position.set(gx, 5.3, -3.72);
+    boishakhiGrp.add(bar);
+  }
+  [-5.8, -2.2, 1.4].forEach((rx) => {
+    const rStub = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.85, 5), darkGrilleMat);
+    rStub.position.set(rx, 7.25, -3.1);
+    boishakhiGrp.add(rStub);
+  });
+
+  // Ground: steep concrete ramp (+X side) + dark under-stair space (-X) + বিকাশ/নগদ cheek board + বৈশাখী হোটেল front & side banners
+  const bkRamp = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.18, 2.4), concreteMat);
+  bkRamp.position.set(1.5, 0.45, -4.25);
+  bkRamp.rotation.x = -0.34;
+  const bkUnderStair = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.25, 1.8), shopVoidMat);
+  bkUnderStair.position.set(-3.1, 0.62, -4.1);
+  const bkBkashBoard = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.45, 0.92),
+    new THREE.MeshBasicMaterial({ map: createBkashNagadSideBannerTexture(), side: THREE.DoubleSide })
+  );
+  bkBkashBoard.position.set(-1.35, 1.15, -4.65);
+  bkBkashBoard.rotation.y = Math.PI - 0.55;
+  const bkAwning = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.1, 2.65), tinSilverRoofMat);
+  bkAwning.position.set(-1.8, 2.82, -4.32);
+  bkAwning.rotation.x = 0.22;
+  const bkBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.65, 1.12),
+    new THREE.MeshBasicMaterial({ map: createBoishakhiHotelBannerTexture() })
+  );
+  bkBanner.position.set(-3.2, 2.48, -5.42);
+  bkBanner.rotation.y = Math.PI;
+  const bkSideBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.15, 0.95),
+    new THREE.MeshBasicMaterial({ map: createBoishakhiHotelBannerTexture(), side: THREE.DoubleSide })
+  );
+  bkSideBanner.position.set(-5.78, 2.48, -4.45);
+  bkSideBanner.rotation.y = -Math.PI / 2;
+  const bkSnacks = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.95, 1.52),
+    new THREE.MeshBasicMaterial({ map: createHangingSnacksTexture(), transparent: true, side: THREE.DoubleSide })
+  );
+  bkSnacks.position.set(2.15, 1.65, -4.85);
+  bkSnacks.rotation.y = Math.PI;
+  [-5.6, -2.5, 0.4, 3.1].forEach((px, idx) => {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.055, 2.55, 6),
+      idx % 2 === 0 ? bluePipeMat : yellowSteelMat
+    );
+    post.position.set(px, 1.28, -5.42);
+    boishakhiGrp.add(post);
+  });
+  addParkedBikeOrMoto(boishakhiGrp, -4.35, -5.15, false, 1.38, 0x991b1b);
+
+  // Adjacent low tin stall (+X edge) with cream bottom counter board + black Pulsar motorcycle + Tall Udvash Tree
+  const bkSideStallVoid = new THREE.Mesh(new THREE.BoxGeometry(4.5, 2.35, 3.2), shopVoidMat);
+  bkSideStallVoid.position.set(5.45, 1.18, -1.8);
+  const bkSideStallRoof = new THREE.Mesh(new THREE.BoxGeometry(4.85, 0.1, 5.2), tinSilverRoofMat);
+  bkSideStallRoof.position.set(5.45, 2.58, -2.8);
+  bkSideStallRoof.rotation.x = 0.2;
+  const bkStallBottomSign = new THREE.Mesh(
+    new THREE.BoxGeometry(2.1, 0.88, 0.14),
+    new THREE.MeshBasicMaterial({
+      map: createShopFacadeBannerTexture('মায়ের দোয়া', 'চা-পান এন্ড কনফেকশনারী', '#fef3c7', '#7c2d12', '#15803d'),
+    })
+  );
+  bkStallBottomSign.position.set(6.2, 0.48, -4.72);
+  const udvashTree = buildBangladeshiTreeMesh('raintree', 1.48);
+  udvashTree.position.set(5.95, 0, -5.45);
+  const udvashBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(1.02, 1.88, 0.08),
+    new THREE.MeshBasicMaterial({ map: createUdvashTreeBannerTexture() })
+  );
+  udvashBoard.position.set(5.95, 3.1, -5.82);
+  udvashBoard.rotation.y = Math.PI - 0.18;
+  addParkedBikeOrMoto(boishakhiGrp, 3.35, -6.05, true, 1.32, 0x0f172a);
+
+  boishakhiGrp.add(
+    bkRamp,
+    bkUnderStair,
+    bkBkashBoard,
+    bkAwning,
+    bkBanner,
+    bkSideBanner,
+    bkSnacks,
+    bkSideStallVoid,
+    bkSideStallRoof,
+    bkStallBottomSign,
+    udvashTree,
+    udvashBoard
+  );
+  opp.add(boishakhiGrp);
+
+  // -------------------------------------------------------------------------
+  // 27. TWIN PITCHED-GABLE CORRUGATED TIN STALLS + 2-STORY UNFINISHED BRICK HOUSE BEHIND (+154.5 to +167.5)
+  // -------------------------------------------------------------------------
+  const gableStallsGrp = new THREE.Group();
+  gableStallsGrp.position.set(161.0, 0.24, shopBaseZ - 0.8);
+
+  [-3.4, 3.4].forEach((gx) => {
+    const gVoid = new THREE.Mesh(new THREE.BoxGeometry(6.1, 2.3, 3.6), shopVoidMat);
+    gVoid.position.set(gx, 1.15, -0.2);
+    const gRoofL = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.09, 5.6), tinSilverRoofMat);
+    gRoofL.position.set(gx - 1.5, 2.95, -1.0);
+    gRoofL.rotation.z = 0.3;
+    const gRoofR = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.09, 5.6), tinSilverRoofMat);
+    gRoofR.position.set(gx + 1.5, 2.95, -1.0);
+    gRoofR.rotation.z = -0.3;
+    const gDeck = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.16, 1.8), woodMat);
+    gDeck.position.set(gx, 0.16, -2.7);
+    gableStallsGrp.add(gVoid, gRoofL, gRoofR, gDeck);
+    [-2.8, 0, 2.8].forEach((px, idx) => {
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.055, 2.45, 6),
+        idx % 2 === 0 ? bluePipeMat : yellowSteelMat
+      );
+      post.position.set(gx + px, 1.22, -3.55);
+      gableStallsGrp.add(post);
+    });
+  });
+
+  const unfinishedBrick2F = new THREE.Mesh(new THREE.BoxGeometry(11.6, 6.4, 5.6), exposedBrickMat);
+  unfinishedBrick2F.position.set(0.4, 3.2, 6.8);
+  gableStallsGrp.add(unfinishedBrick2F);
+  [-5.2, -1.4, 2.4, 5.8].forEach((rx) => {
+    const rCol = new THREE.Mesh(new THREE.BoxGeometry(0.35, 7.6, 0.35), concreteMat);
+    rCol.position.set(rx, 3.8, 4.05);
+    gableStallsGrp.add(rCol);
+  });
+  const backPalm = buildBangladeshiTreeMesh('palm', 1.18);
+  backPalm.position.set(-5.8, 0, 9.2);
+  gableStallsGrp.add(backPalm);
+  opp.add(gableStallsGrp);
+  addPoleWithTransformers(161.8, roadEdgeZ + 1.25, 14, false);
+
+  // -------------------------------------------------------------------------
+  // 28. TREE-LINED SHOULDER, ROADSIDE STALLS & 3-STORY WHITE-AND-RED CORNER BUILDING (+171 to +218)
+  // -------------------------------------------------------------------------
+  [175.5, 193.5].forEach((tx, idx) => {
+    const rt = buildBangladeshiTreeMesh('raintree', 1.38 + idx * 0.1);
+    rt.position.set(tx, 0.24, roadEdgeZ + 1.6);
+    opp.add(rt);
+  });
+  const farPalm = buildBangladeshiTreeMesh('palm', 1.15);
+  farPalm.position.set(204.5, 0.24, shopBaseZ + 2.2);
+  opp.add(farPalm);
+
+  [181.0, 189.2].forEach((sx, idx) => {
+    const sg = new THREE.Group();
+    sg.position.set(sx, 0.24, shopBaseZ - 0.8);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.4, 3.6), shopVoidMat);
+    body.position.set(0, 1.2, 0.4);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(7.3, 0.1, 5.8), tinSilverRoofMat);
+    roof.position.set(0, 2.68, -0.45);
+    roof.rotation.x = 0.2;
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.4, 0.95),
+      new THREE.MeshBasicMaterial({
+        map: createShopFacadeBannerTexture(
+          idx === 0 ? 'মায়ের দোয়া টি স্টল' : 'ভাই ভাই স্টোর',
+          'যবিপ্রবি রোড, যশোর',
+          idx === 0 ? '#9a3412' : '#14532d',
+          '#fef08a',
+          '#facc15'
+        ),
+      })
+    );
+    sign.position.set(0, 2.45, -3.22);
+    sign.rotation.y = Math.PI;
+    sg.add(body, roof, sign);
+    [-3.1, 0, 3.1].forEach((px, pIdx) => {
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.055, 2.45, 6),
+        pIdx % 2 === 0 ? bluePipeMat : yellowSteelMat
+      );
+      post.position.set(px, 1.22, -3.15);
+      sg.add(post);
+    });
+    opp.add(sg);
+  });
+
+  const corner3F = new THREE.Group();
+  corner3F.position.set(208.5, 0.24, shopBaseZ + 1.4);
+  const cBody = new THREE.Mesh(new THREE.BoxGeometry(14.5, 10.2, 7.2), whiteFrameMat);
+  cBody.position.y = 5.1;
+  corner3F.add(cBody);
+  [3.4, 6.8, 10.1].forEach((cy) => {
+    const redBand = new THREE.Mesh(new THREE.BoxGeometry(14.8, 0.32, 7.5), redBrickApronMat);
+    redBand.position.set(0, cy, -0.08);
+    corner3F.add(redBand);
+  });
+  [-6.8, -2.3, 2.3, 6.8].forEach((cx) => {
+    const redPier = new THREE.Mesh(new THREE.BoxGeometry(0.48, 10.3, 7.45), redBrickApronMat);
+    redPier.position.set(cx, 5.15, -0.08);
+    corner3F.add(redPier);
+  });
+  [4.8, 8.2].forEach((wy) => {
+    [-4.5, 0, 4.5].forEach((wx) => {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.55, 0.16), darkGrilleMat);
+      win.position.set(wx, wy, -3.62);
+      corner3F.add(win);
+    });
+  });
+  [-2.8, -1.2].forEach((tx) => {
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.35, 10), darkGrilleMat);
+    tank.position.set(tx, 10.95, -1.2);
+    corner3F.add(tank);
+  });
+  opp.add(corner3F);
+  addPoleWithTransformers(197.5, roadEdgeZ + 1.35, 15, false);
+
+  for (let vx = 52; vx <= 214; vx += 24) {
+    const bush = buildRoadsideBushMesh(vx % 48 === 0 ? 'flowering' : 'wild', 0.95, vx);
+    bush.position.set(vx, 0.24, roadEdgeZ + 0.95);
+    opp.add(bush);
+  }
 
   // -------------------------------------------------------------------------
   // 2. 4-STORY FLORAL-TILE BUILDING + SLOPED TIN STORE + BASEMENT STAIR (022221, 022247, 022316)
@@ -3125,11 +4440,6 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
     endGrass
   );
   opp.add(endSection);
-
-  // Lush Rain Tree framing the far +X end (00:10)
-  const shadeTree = buildBangladeshiTreeMesh('raintree', 1.45);
-  shadeTree.position.set(55.5, 0.24, roadEdgeZ + 1.8);
-  opp.add(shadeTree);
 }
 
 export function buildJustUniversityGate(
@@ -3700,26 +5010,430 @@ export function buildJustUniversityGate(
   });
   addOrangeCurb(29.0, 18.2);
 
-  // B3. Tall 5-Story Terracotta-Brick & Cream Multi-Story Building (+38 to +66, 00:09-00:12, 01:10-01:13)
-  const tallTerracottaBldg = new THREE.Group();
-  tallTerracottaBldg.position.set(51.5, 0.24, -4.6);
-  const tCreamMat = new THREE.MeshLambertMaterial({ color: 0xe6d3bc });
-  const tMain = new THREE.Mesh(new THREE.BoxGeometry(22.5, 16.5, 8.8), tCreamMat);
-  tMain.position.set(0, 8.25, 0);
-  const tStairTower = new THREE.Mesh(new THREE.BoxGeometry(5.6, 18.2, 9.2), tCreamMat);
-  tStairTower.position.set(-9.2, 9.1, 0.2);
-  tallTerracottaBldg.add(tMain, tStairTower);
+  // -------------------------------------------------------------------------
+  // EASTWARD CAMPUS FRONTAGE (+38 to +218): BRICK-PIER & IRON-PICKET FENCE,
+  // 5-STORY TERRACOTTA WING, 6-STORY AGRANI BANK COMPLEX, SUBSTATION & H-FRAME TOWERS
+  // -------------------------------------------------------------------------
+  const eastFencePlinthMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+  const eastFenceCapMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+  const eastIronMat = new THREE.MeshLambertMaterial({ color: 0x1f2937 });
+  const eastPoleConcreteMat = new THREE.MeshLambertMaterial({ color: 0xb8bec6 });
+  const eastWireMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
 
-  for (let fl = 1; fl <= 4; fl++) {
-    const fy = fl * 3.35;
-    const tBand = new THREE.Mesh(new THREE.BoxGeometry(17.5, 1.85, 0.45), brickMat);
-    tBand.position.set(2.2, fy, 4.45);
-    const winStrip = new THREE.Mesh(new THREE.BoxGeometry(15.2, 1.25, 0.2), darkVoidMat);
-    winStrip.position.set(2.2, fy + 0.15, 4.65);
-    tallTerracottaBldg.add(tBand, winStrip);
+  const addEastBrickIronFenceSpan = (fxStart: number, fxEnd: number) => {
+    const len = fxEnd - fxStart;
+    const mid = (fxStart + fxEnd) * 0.5;
+    // Lower plastered concrete plinth
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(len, 0.56, 0.34), eastFencePlinthMat);
+    plinth.position.set(mid, 0.18, 0.55);
+    grp.add(plinth);
+    // 3 horizontal concrete fence rails + upper black iron top bar
+    [0.68, 1.0, 1.32].forEach((ry) => {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.08, 0.12), eastFencePlinthMat);
+      rail.position.set(mid, ry, 0.55);
+      grp.add(rail);
+    });
+    const topIronRail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.05, 0.06), eastIronMat);
+    topIronRail.position.set(mid, 1.88, 0.55);
+    grp.add(topIronRail);
+    // Square red-terracotta brick piers with concrete caps every ~3.4m
+    const step = 3.4;
+    for (let px = fxStart; px <= fxEnd + 0.01; px += step) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(0.48, 2.02, 0.48), brickMat);
+      pier.position.set(px, 0.91, 0.55);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.14, 0.58), eastFenceCapMat);
+      cap.position.set(px, 1.98, 0.55);
+      grp.add(pier, cap);
+      // Vertical concrete slats & upper black iron pickets in the span following this pier
+      if (px + step <= fxEnd + 0.2) {
+        for (let sx = px + 0.68; sx < px + step - 0.35; sx += 0.68) {
+          const slat = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.96, 0.09), eastFencePlinthMat);
+          slat.position.set(sx, 0.94, 0.55);
+          grp.add(slat);
+        }
+        for (let ix = px + 0.42; ix < px + step - 0.25; ix += 0.38) {
+          const picket = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.68, 0.035), eastIronMat);
+          picket.position.set(ix, 1.72, 0.55);
+          grp.add(picket);
+        }
+      }
+    }
+  };
+
+  const addCampusConcretePole = (px: number, pz: number, seed: number) => {
+    const p = new THREE.Group();
+    p.position.set(px, -0.1, pz);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 7.8, 8), eastPoleConcreteMat);
+    pole.position.y = 3.9;
+    const poster = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.158, 0.174, 2.1, 8),
+      new THREE.MeshLambertMaterial({ map: createPolePosterWrapTexture(seed) })
+    );
+    poster.position.y = 1.65;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.08), eastIronMat);
+    arm.position.y = 6.9;
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.028, 5, 10), eastWireMat);
+    coil.position.set(0, 4.9, 0.14);
+    p.add(pole, poster, arm, coil);
+    grp.add(p);
+  };
+
+  addEastBrickIronFenceSpan(38.0, 218.0);
+  addCampusVergeGrassStrip(38.0, 104.0, 1.75, 2.25);
+  addCampusVergeGrassStrip(123.0, 218.0, 1.75, 2.25);
+
+  // Rubble & worn concrete blocks along the roadside verge outside the 6-story complex (P6_2, P8_17)
+  const rubbleMat = new THREE.MeshLambertMaterial({ color: 0xb0aba2 });
+  [
+    [68.5, 1.4, 0.45, 0.72, 0.36],
+    [71.8, 1.65, 0.35, 0.54, 0.4],
+    [79.2, 1.45, 0.5, 0.85, 0.38],
+    [88.6, 1.55, 0.38, 0.65, 0.32],
+    [98.4, 1.62, 0.44, 0.58, 0.35],
+  ].forEach(([rx, rz, rw, rl, rh]) => {
+    const rb = new THREE.Mesh(new THREE.BoxGeometry(rl, rh, rw), rubbleMat);
+    rb.position.set(rx, -0.02, rz);
+    rb.rotation.y = (rx % 5) * 0.25;
+    grp.add(rb);
+  });
+
+  // B3. 5-STORY DARK TERRACOTTA-RED BRICK WING + CREAM STAIRCASE TOWER (+38 to +62.5, P4_3..P4_9)
+  const dustyBrickMat = new THREE.MeshLambertMaterial({
+    color: 0xc29082,
+    map: createTerracottaWallTexture(3, 5),
+  });
+  const creamGroovedMat = new THREE.MeshLambertMaterial({
+    map: createGroovedWhiteWallTexture(3, 5),
+  });
+  const bronzeGlassMat = new THREE.MeshLambertMaterial({ color: 0x3b2824 });
+  const terracottaOrangeMat = new THREE.MeshLambertMaterial({ color: 0xc4724f });
+  const steelGrilleBarMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
+
+  const b3Group = new THREE.Group();
+  b3Group.position.set(50.2, 0.08, -5.6);
+
+  // Main 5-story dusty terracotta-brick wing (+38 to +55.5 -> local -12.2 to +5.3)
+  const b3BrickBody = new THREE.Mesh(new THREE.BoxGeometry(17.5, 17.2, 9.2), dustyBrickMat);
+  b3BrickBody.position.set(-3.45, 8.6, 0);
+  b3Group.add(b3BrickBody);
+
+  // Protruding brick vertical piers + horizontal spandrel strips + dark bronze window bays
+  [-11.8, -7.65, -3.45, 0.75, 4.95].forEach((px) => {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(0.68, 17.3, 9.75), dustyBrickMat);
+    pier.position.set(px, 8.65, 0.12);
+    b3Group.add(pier);
+  });
+  for (let fl = 0; fl < 5; fl++) {
+    const fy = 1.65 + fl * 3.35;
+    const band = new THREE.Mesh(new THREE.BoxGeometry(17.7, 0.36, 9.65), dustyBrickMat);
+    band.position.set(-3.45, fy + 1.55, 0.08);
+    b3Group.add(band);
+    [-9.72, -5.55, -1.35, 2.85].forEach((wx) => {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(3.25, 1.95, 0.22), bronzeGlassMat);
+      win.position.set(wx, fy, 4.68);
+      b3Group.add(win);
+      if (fl === 0) {
+        for (let gx = -1.2; gx <= 1.21; gx += 0.6) {
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.9, 0.06), steelGrilleBarMat);
+          bar.position.set(wx + gx, fy, 4.84);
+          b3Group.add(bar);
+        }
+      }
+    });
   }
-  grp.add(tallTerracottaBldg);
-  addOrangeCurb(51.5, 26.0);
+
+  // Adjacent 5-story cream-beige stairwell tower (+55.5 to +62.5 -> local +5.3 to +12.3)
+  const b3StairTower = new THREE.Mesh(new THREE.BoxGeometry(7.0, 18.6, 9.5), creamGroovedMat);
+  b3StairTower.position.set(8.8, 9.3, 0.15);
+  const b3StairTopTrim = new THREE.Mesh(new THREE.BoxGeometry(7.3, 0.48, 9.8), terracottaOrangeMat);
+  b3StairTopTrim.position.set(8.8, 18.4, 0.15);
+  b3Group.add(b3StairTower, b3StairTopTrim);
+  [4.2, 7.6, 11.0, 14.4].forEach((wy) => {
+    const slit = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.8, 0.22), darkVoidMat);
+    slit.position.set(8.8, wy, 4.95);
+    b3Group.add(slit);
+  });
+  grp.add(b3Group);
+  addCampusConcretePole(58.5, 1.35, 11);
+
+  // B4. 6-STORY CREAM & TERRACOTTA-ORANGE ACADEMIC + AGRANI BANK COMPLEX (+62.5 to +128.5, P6_0..P6_4, P8_14..P8_20, P10_16)
+  const b4Group = new THREE.Group();
+  b4Group.position.set(95.5, 0.08, -7.2);
+
+  const b4CoreMat = new THREE.MeshLambertMaterial({ map: createGroovedWhiteWallTexture(9, 6) });
+  const b4PodiumStoneMat = new THREE.MeshLambertMaterial({ color: 0xd6d3cd });
+  const b4BlueGlassMat = new THREE.MeshLambertMaterial({ color: 0x2563eb });
+  const b4LouverMat = new THREE.MeshLambertMaterial({ color: 0xc2b7ac });
+
+  // Main 6-story building core (66m wide x 20.4m tall x 11.2m deep)
+  const b4Core = new THREE.Mesh(new THREE.BoxGeometry(66.0, 20.4, 11.2), b4CoreMat);
+  b4Core.position.set(0, 10.2, 0);
+  b4Group.add(b4Core);
+
+  // Protruding vertical terracotta-orange facade wings (+74.5..+83.5 -> -16.5; +103.5..+120.5 -> +16.5)
+  const orangeBay1 = new THREE.Mesh(new THREE.BoxGeometry(9.0, 20.6, 11.75), terracottaOrangeMat);
+  orangeBay1.position.set(-16.5, 10.3, 0.18);
+  const orangeBay2 = new THREE.Mesh(new THREE.BoxGeometry(17.0, 20.6, 11.75), terracottaOrangeMat);
+  orangeBay2.position.set(16.5, 10.3, 0.18);
+  b4Group.add(orangeBay1, orangeBay2);
+
+  // Horizontal cream floor cornice bands & rooftop parapet cap
+  [3.4, 6.8, 10.2, 13.6, 17.0, 20.3].forEach((fy) => {
+    const band = new THREE.Mesh(new THREE.BoxGeometry(66.5, 0.28, 11.95), b4PodiumStoneMat);
+    band.position.set(0, fy, 0.15);
+    b4Group.add(band);
+  });
+
+  // Dark bronze-framed double windows across floors 2..6 (cream + terracotta bays)
+  for (let fl = 1; fl < 6; fl++) {
+    const wy = fl * 3.4 + 1.65;
+    [-27.5, -23.0, -16.5, -9.2, -4.2, 1.2, 11.5, 16.5, 21.5, 28.5].forEach((wx) => {
+      const inBankPodium = fl === 1 && wx > 4.0 && wx < 29.0;
+      if (inBankPodium) return;
+      const onOrange = (wx > -21 && wx < -12) || (wx > 8 && wx < 25);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(3.55, 1.85, 0.22), bronzeGlassMat);
+      win.position.set(wx, wy, onOrange ? 6.08 : 5.72);
+      b4Group.add(win);
+    });
+  }
+
+  // Agrani Bank PLC. 2-Story Projecting Grey Stone & Slanted Blue-Glass Curtain Wall Podium (+98.5 to +127.5 -> local +3.0 to +32.0)
+  const bankPodium = new THREE.Group();
+  bankPodium.position.set(17.5, 0, 5.15);
+
+  const bankShell = new THREE.Mesh(new THREE.BoxGeometry(28.5, 6.95, 3.8), b4PodiumStoneMat);
+  bankShell.position.set(0, 3.48, -1.2);
+  bankPodium.add(bankShell);
+
+  // Recessed ground-floor bank entrance + steps + side AC condenser units
+  const bankVoid = new THREE.Mesh(new THREE.BoxGeometry(25.8, 2.7, 1.6), darkVoidMat);
+  bankVoid.position.set(0, 1.35, 0.25);
+  const bankSideWall = new THREE.Mesh(new THREE.BoxGeometry(1.4, 3.0, 3.8), b4PodiumStoneMat);
+  bankSideWall.position.set(-13.5, 1.5, -1.2);
+  bankPodium.add(bankVoid, bankSideWall);
+  [-11.8, -10.8].forEach((ax) => {
+    const ac = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.52, 0.36), eastFenceCapMat);
+    ac.position.set(ax, 2.05, 0.92);
+    bankPodium.add(ac);
+  });
+
+  // 2F Signature Trapezoidal Blue Reflective Curtain-Wall Bays flanking center louver fins (P8_17, P10_16)
+  [-7.4, 7.4].forEach((gx) => {
+    const glassBay = new THREE.Mesh(new THREE.BoxGeometry(8.6, 2.95, 0.24), b4BlueGlassMat);
+    glassBay.position.set(gx, 5.25, 0.72);
+    bankPodium.add(glassBay);
+    // Vertical & horizontal aluminum mullions
+    [-2.8, 0, 2.8].forEach((mx) => {
+      const mul = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.95, 0.28), eastIronMat);
+      mul.position.set(gx + mx, 5.25, 0.74);
+      bankPodium.add(mul);
+    });
+    const hMul = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.08, 0.28), eastIronMat);
+    hMul.position.set(gx, 5.25, 0.74);
+    bankPodium.add(hMul);
+  });
+  // Angled stone diagonal cheek frames giving the slanted trapezoidal silhouette around the center louvers
+  [-2.6, 2.6].forEach((cx, i) => {
+    const cheek = new THREE.Mesh(new THREE.BoxGeometry(1.15, 3.15, 0.42), b4PodiumStoneMat);
+    cheek.position.set(cx, 5.25, 0.78);
+    cheek.rotation.z = i === 0 ? -0.26 : 0.26;
+    bankPodium.add(cheek);
+  });
+  // Center horizontal louver grille column with terracotta accents
+  const louverBack = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.0, 0.28), terracottaOrangeMat);
+  louverBack.position.set(0, 5.25, 0.65);
+  bankPodium.add(louverBack);
+  for (let ly = 4.0; ly <= 6.45; ly += 0.42) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.14, 0.36), b4LouverMat);
+    fin.position.set(0, ly, 0.78);
+    bankPodium.add(fin);
+  }
+
+  // Deep-Green Long "অগ্রণী ব্যাংক পিএলসি. Agrani Bank PLC." Fascia Signboard (P8_17, P10_16)
+  const agraniSign = new THREE.Mesh(
+    new THREE.BoxGeometry(27.8, 1.38, 0.22),
+    new THREE.MeshBasicMaterial({ map: createAgraniBankBannerTexture() })
+  );
+  agraniSign.position.set(0, 3.18, 0.96);
+  bankPodium.add(agraniSign);
+
+  // "XPRESS MONEY" red-and-white standee standing inside the fence by bank entrance (P8_17)
+  const xpressStandee = new THREE.Mesh(
+    new THREE.BoxGeometry(0.95, 1.48, 0.12),
+    new THREE.MeshBasicMaterial({ map: createXpressMoneyStandeeTexture() })
+  );
+  xpressStandee.position.set(1.2, 0.74, 1.45);
+  bankPodium.add(xpressStandee);
+
+  b4Group.add(bankPodium);
+  grp.add(b4Group);
+
+  // Lush Rain Tree outside/beside B4 fence (+94.5, P6_6, P7_10, P10_16) + flanking utility poles
+  const b4RainTree = buildBangladeshiTreeMesh('raintree', 1.38);
+  b4RainTree.position.set(94.5, -0.1, 1.05);
+  grp.add(b4RainTree);
+  addCampusConcretePole(68.5, 1.35, 12);
+  addCampusConcretePole(126.5, 1.35, 13);
+
+  // B5. CONCRETE SUBSTATION + DUAL H-FRAME TRANSFORMER TOWERS + 4-STORY SOLAR HALL (+130 to +158, P9_2..P9_5, P10_12..P10_14)
+  const subGroup = new THREE.Group();
+  subGroup.position.set(140.0, 0.08, -5.2);
+  const subGreyMat = new THREE.MeshLambertMaterial({ color: 0x9ca3af });
+  const subCreamMat = new THREE.MeshLambertMaterial({ color: 0xe6e1d3 });
+  const subRoofMat = new THREE.MeshLambertMaterial({ color: 0x6b7280 });
+
+  const subBody = new THREE.Mesh(new THREE.BoxGeometry(13.5, 4.5, 6.2), subGreyMat);
+  subBody.position.y = 2.25;
+  const subCreamBand = new THREE.Mesh(new THREE.BoxGeometry(13.65, 1.18, 6.35), subCreamMat);
+  subCreamBand.position.y = 2.52;
+  const subRoofSlab = new THREE.Mesh(new THREE.BoxGeometry(14.4, 0.34, 6.9), subRoofMat);
+  subRoofSlab.position.y = 4.65;
+  subGroup.add(subBody, subCreamBand, subRoofSlab);
+
+  // Two dark exhaust fan louvers + dark barred windows on substation front (P9_2, P10_13)
+  [-3.8, 0.6].forEach((vx) => {
+    const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.16, 12), eastIronMat);
+    vent.rotation.x = Math.PI / 2;
+    vent.position.set(vx, 2.52, 3.16);
+    subGroup.add(vent);
+  });
+  [-2.0, 3.6].forEach((wx) => {
+    const swin = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.05, 0.18), darkVoidMat);
+    swin.position.set(wx, 1.5, 3.14);
+    subGroup.add(swin);
+  });
+  grp.add(subGroup);
+
+  // Two Dual-Pole Concrete H-Frame High-Voltage Transformer Towers outside the fence (+138, +147, P9_2, P10_14)
+  const ceramicRedMat = new THREE.MeshLambertMaterial({ color: 0x991b1b });
+  const meterGreenMat = new THREE.MeshLambertMaterial({ color: 0x15803d });
+  const addHFrameTower = (tx: number, withMeterBox: boolean) => {
+    const tGrp = new THREE.Group();
+    tGrp.position.set(tx, -0.1, 1.32);
+    [-0.72, 0.72].forEach((ox) => {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 8.6, 8), eastPoleConcreteMat);
+      pole.position.set(ox, 4.3, 0);
+      tGrp.add(pole);
+    });
+    [5.4, 6.8, 7.9].forEach((ay) => {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.11, 0.12), eastIronMat);
+      arm.position.set(0, ay, 0);
+      tGrp.add(arm);
+    });
+    [-0.8, 0, 0.8].forEach((ix) => {
+      const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.45, 7), ceramicRedMat);
+      ins.position.set(ix, 8.18, 0);
+      tGrp.add(ins);
+    });
+    const transDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.95, 10), subGreyMat);
+    transDrum.position.set(0.2, 6.0, 0.18);
+    tGrp.add(transDrum);
+    if (withMeterBox) {
+      const mBox = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.88, 0.36), meterGreenMat);
+      mBox.position.set(-0.72, 1.45, 0.24);
+      tGrp.add(mBox);
+    }
+    grp.add(tGrp);
+  };
+  addHFrameTower(138.0, true);
+  addHFrameTower(147.2, false);
+  [-0.72, 0, 0.72].forEach((oz) => {
+    grp.add(createCatenaryWire([138.0, 8.05, 1.32 + oz * 0.25], [147.2, 8.05, 1.32 + oz * 0.25], 0.22, eastWireMat, 0.018));
+  });
+
+  // Background 4-Story Grey & White Solar-Panel Hall behind Substation (+154, z = -22, P10_13)
+  const solarHall = new THREE.Group();
+  solarHall.position.set(154.0, 0.08, -22.0);
+  const shBody = new THREE.Mesh(new THREE.BoxGeometry(38.0, 14.2, 12.0), creamGroovedMat);
+  shBody.position.y = 7.1;
+  solarHall.add(shBody);
+  for (let fl = 0; fl < 4; fl++) {
+    const band = new THREE.Mesh(new THREE.BoxGeometry(38.4, 0.32, 12.3), eastFenceCapMat);
+    band.position.y = fl * 3.45 + 3.4;
+    solarHall.add(band);
+    for (let wx = -15.5; wx <= 15.5; wx += 4.4) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.8, 0.22), darkVoidMat);
+      win.position.set(wx, fl * 3.45 + 1.85, 6.05);
+      solarHall.add(win);
+    }
+  }
+  const solarPanelMat = new THREE.MeshLambertMaterial({ color: 0x1e3a8a });
+  for (let spx = -14.5; spx <= 14.5; spx += 3.6) {
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.1, 1.6), solarPanelMat);
+    panel.position.set(spx, 14.75, 4.2);
+    panel.rotation.x = 0.45;
+    solarHall.add(panel);
+  }
+  grp.add(solarHall);
+
+  // Substation & Avenue Trees + Striped Speed-Bump Warning Signs (+129 to +216, P9_4, P9_6, P10_2, P10_12)
+  [
+    [129.5, -1.6, 1.18],
+    [149.8, -1.4, 1.25],
+    [164.5, -1.1, 1.42],
+    [181.5, -1.2, 1.48],
+    [198.5, -1.0, 1.38],
+    [214.0, -1.2, 1.32],
+  ].forEach(([tx, tz, ts]) => {
+    const rt = buildBangladeshiTreeMesh('raintree', ts);
+    rt.position.set(tx, -0.05, tz);
+    grp.add(rt);
+  });
+
+  // Black-and-white striped posts with red triangle speed-bump warning signs (P9_6, P10_12)
+  const addSpeedBumpWarningPost = (sx: number, sz: number) => {
+    const sg = new THREE.Group();
+    sg.position.set(sx, -0.1, sz);
+    for (let i = 0; i < 6; i++) {
+      const seg = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.05, 0.05, 0.34, 8),
+        i % 2 === 0 ? eastFenceCapMat : eastIronMat
+      );
+      seg.position.y = 0.17 + i * 0.34;
+      sg.add(seg);
+    }
+    const signFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.68, 0.68),
+      new THREE.MeshBasicMaterial({
+        map: createSpeedBumpSignTexture(),
+        transparent: true,
+        alphaTest: 0.12,
+        side: THREE.DoubleSide,
+      })
+    );
+    signFace.position.set(0, 2.28, 0.06);
+    sg.add(signFace);
+    grp.add(sg);
+  };
+  addSpeedBumpWarningPost(166.5, 1.65);
+  addSpeedBumpWarningPost(197.5, 1.65);
+  addCampusConcretePole(174.0, 1.35, 14);
+  addCampusConcretePole(206.0, 1.35, 15);
+
+  // Eastward roadside bushes & grass tufts outside brick-iron fence (+130 to +216)
+  [
+    [131.5, 'wild', 1.0, 81],
+    [152.5, 'flowering', 0.95, 82],
+    [160.5, 'sapling', 1.05, 83],
+    [170.0, 'wild', 1.12, 84],
+    [186.0, 'flowering', 0.98, 85],
+    [194.0, 'wild', 1.08, 86],
+    [208.0, 'sapling', 1.15, 87],
+  ].forEach(([bx, bType, bScale, bSeed]) => {
+    const b = buildRoadsideBushMesh(
+      bType as 'wild' | 'flowering' | 'sapling',
+      bScale as number,
+      bSeed as number
+    );
+    b.position.set(bx as number, -0.1, 1.35);
+    grp.add(b);
+  });
+  for (let gx = 42; gx <= 216; gx += 10.5) {
+    if (gx > 104 && gx < 123) continue;
+    const tuft = buildGrassTuftCluster(0.95 + (gx % 3) * 0.12, gx);
+    tuft.position.set(gx, -0.1, 1.88);
+    grp.add(tuft);
+  }
 
   if (frontageAndOppositeOnly) {
     // Only keep hero opposite Shadhinota Shorok row; full campus & roads come from OSM GeoJSON
@@ -3728,13 +5442,13 @@ export function buildJustUniversityGate(
     return grp;
   }
 
-  // Lush green campus ground extended to cover the full 252m frontage
+  // Lush green campus ground extended to cover both West (-270) and East (+230) frontage
   const lawn = new THREE.Mesh(
-    new THREE.PlaneGeometry(360, 160),
+    new THREE.PlaneGeometry(500, 180),
     new THREE.MeshLambertMaterial({ color: 0x3b8c3e })
   );
   lawn.rotation.x = -Math.PI / 2;
-  lawn.position.set(-90, 0.08, -76);
+  lawn.position.set(-20, 0.08, -86);
   grp.add(lawn);
 
   const roadMat = new THREE.MeshLambertMaterial({
