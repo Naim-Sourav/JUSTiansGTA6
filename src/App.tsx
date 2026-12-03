@@ -27,8 +27,9 @@ const INITIAL_HUD: HudSnapshot = {
   gameOverReason: null,
   timePhase: 'day',
   timeLabel: 'দুপুর',
-  weather: 'clear',
-  weatherLabel: 'পরিষ্কার',
+  clockTime: '11:17 AM',
+  weather: 'partly_cloudy',
+  weatherLabel: 'মেঘ-রোদ',
   visibilityPct: 100,
   seatOffset: { x: 0, y: 0, z: 0 },
   seats: [],
@@ -36,9 +37,8 @@ const INITIAL_HUD: HudSnapshot = {
   autoDriverEnabled: false,
   doorOpen: false,
   hasDoor: false,
-  gear: 0,
-  rpm: 0,
   camAdjusted: false,
+  headlightsOn: false,
 };
 
 const CAM_LABELS = ['🎥 মাঝে', '🎥 দূরে', '🚘 ককপিট'] as const;
@@ -49,8 +49,9 @@ interface SteeringTouchPadProps {
 
 function SteeringTouchPad({ onSteerChange }: SteeringTouchPadProps) {
   const padRef = useRef<HTMLDivElement | null>(null);
+  const barDotRef = useRef<HTMLDivElement | null>(null);
   const pointersRef = useRef<Map<number, number>>(new Map());
-  const [steerVal, setSteerVal] = useState(0);
+  const [steerDir, setSteerDir] = useState<-1 | 0 | 1>(0);
 
   const syncSteer = useCallback(() => {
     let sum = 0;
@@ -60,8 +61,16 @@ function SteeringTouchPad({ onSteerChange }: SteeringTouchPadProps) {
       count++;
     });
     const next = count > 0 ? Math.max(-1, Math.min(1, sum)) : 0;
-    setSteerVal(next);
     onSteerChange(next);
+
+    if (barDotRef.current) {
+      barDotRef.current.style.left = `${50 - next * 38}%`;
+      barDotRef.current.style.backgroundColor =
+        next !== 0 ? '#e2c275' : 'rgba(255,255,255,0.28)';
+    }
+
+    const nextDir: -1 | 0 | 1 = next > 0.08 ? 1 : next < -0.08 ? -1 : 0;
+    setSteerDir((prev) => (prev === nextDir ? prev : nextDir));
   }, [onSteerChange]);
 
   // Measure against the visible padRef even when touch lands in the outer forgiving hit-padding!
@@ -115,10 +124,9 @@ function SteeringTouchPad({ onSteerChange }: SteeringTouchPadProps) {
     syncSteer();
   };
 
-  const leftActive = steerVal > 0.08;
-  const rightActive = steerVal < -0.08;
+  const leftActive = steerDir === 1;
+  const rightActive = steerDir === -1;
   const isPressed = leftActive || rightActive;
-  const indicatorPct = 50 - steerVal * 38;
 
   return (
     /* Invisible +14px hit-slop around the compact pad so slightly off-target taps still hit accurately */
@@ -139,10 +147,11 @@ function SteeringTouchPad({ onSteerChange }: SteeringTouchPadProps) {
         {/* Slim proportional steering bar */}
         <div className="relative h-[3px] bg-white/10 rounded-full mb-1 overflow-hidden">
           <div
-            className="absolute top-0 bottom-0 w-5 -ml-2.5 rounded-full transition-[left,background-color] duration-75"
+            ref={barDotRef}
+            className="absolute top-0 bottom-0 w-5 -ml-2.5 rounded-full"
             style={{
-              left: `${indicatorPct}%`,
-              backgroundColor: steerVal !== 0 ? '#e2c275' : 'rgba(255,255,255,0.28)',
+              left: '50%',
+              backgroundColor: 'rgba(255,255,255,0.28)',
             }}
           />
         </div>
@@ -332,15 +341,14 @@ interface RacingPedalsProps {
   onAnalogChange: (patch: Partial<AnalogControls>) => void;
   speedKmh: number;
   isReverse: boolean;
-  gear: number;
-  rpm: number;
 }
 
-function RacingPedals({ onAnalogChange, speedKmh, isReverse, gear, rpm }: RacingPedalsProps) {
+function RacingPedals({ onAnalogChange, speedKmh, isReverse }: RacingPedalsProps) {
   const gasRef = useRef<HTMLDivElement | null>(null);
   const gasPointersRef = useRef<Map<number, boolean>>(new Map());
   const brakePointersRef = useRef<Set<number>>(new Set());
   const boostBtnPointersRef = useRef<Set<number>>(new Set());
+  const prevStateRef = useRef({ gas: false, brake: false, boost: false });
 
   const [brakePressed, setBrakePressed] = useState(false);
   const [gasPressed, setGasPressed] = useState(false);
@@ -354,6 +362,12 @@ function RacingPedals({ onAnalogChange, speedKmh, isReverse, gear, rpm }: Racing
       if (inBoost) topZoneBoost = true;
     });
     const boostOn = topZoneBoost || boostBtnPointersRef.current.size > 0;
+
+    const prev = prevStateRef.current;
+    if (prev.gas === gasDown && prev.brake === brakeDown && prev.boost === boostOn) {
+      return;
+    }
+    prevStateRef.current = { gas: gasDown, brake: brakeDown, boost: boostOn };
 
     setGasPressed(gasDown);
     setBrakePressed(brakeDown);
@@ -439,40 +453,15 @@ function RacingPedals({ onAnalogChange, speedKmh, isReverse, gear, rpm }: Racing
     syncPedals();
   };
 
-  const gearText = isReverse || gear === -1 ? 'R' : gear <= 0 ? 'N' : String(gear);
-  const rpmPct = Math.round(Math.max(0, Math.min(1, rpm)) * 100);
-
   return (
     <div className="flex flex-col items-end gap-1.5 touch-none">
-      {/* Ultra-slim translucent Auto Gear + Speed + RPM bar */}
-      <div className="bg-[#0b0e14]/45 border border-white/12 rounded-lg px-2 py-1 pointer-events-none min-w-[114px]">
-        <div className="flex items-baseline justify-between gap-2">
-          <div className="flex items-baseline gap-1">
-            <span className="text-[0.52rem] font-semibold tracking-wider text-slate-400">AUTO</span>
-            <span
-              className={`text-[0.82rem] font-bold tabular-nums leading-none ${
-                gearText === 'R'
-                  ? 'text-[#d97777]'
-                  : gearText === 'N'
-                    ? 'text-slate-300'
-                    : 'text-[#e2c275]'
-              }`}
-            >
-              {gearText}
-            </span>
-          </div>
-          <div className="text-[0.82rem] font-bold text-[#f3f4f6] tabular-nums leading-none">
-            {speedKmh} <span className="text-[0.56rem] font-medium text-slate-400">km/h</span>
-          </div>
-        </div>
-        <div className="mt-1 h-[2px] w-full bg-white/10 rounded-full overflow-hidden">
-          <div
-            className="h-full rounded-full transition-[width,background-color] duration-75"
-            style={{
-              width: `${rpmPct}%`,
-              backgroundColor: rpm > 0.84 ? '#d9a441' : '#cbd5e1',
-            }}
-          />
+      {/* Ultra-slim translucent Speed readout */}
+      <div className="bg-[#0b0e14]/45 border border-white/12 rounded-lg px-2.5 py-1 pointer-events-none flex items-baseline justify-end gap-1.5">
+        {isReverse && (
+          <span className="text-[0.72rem] font-bold text-[#d97777] leading-none">R</span>
+        )}
+        <div className="text-[0.86rem] font-bold text-[#f3f4f6] tabular-nums leading-none">
+          {speedKmh} <span className="text-[0.58rem] font-medium text-slate-400">km/h</span>
         </div>
       </div>
 
@@ -693,13 +682,19 @@ export default function App() {
   const padmaMm = (hud.loss / 30000).toFixed(2);
 
   const timeIcon =
-    hud.timePhase === 'night'
-      ? '🌙'
-      : hud.timePhase === 'dusk'
-        ? '🌆'
-        : hud.timePhase === 'dawn'
-          ? '🌅'
-          : '☀️';
+    hud.weather === 'overcast' && hud.timePhase !== 'night'
+      ? '☁️'
+      : hud.weather === 'partly_cloudy' && hud.timePhase === 'day'
+        ? '⛅'
+        : hud.weather === 'heatwave' && hud.timePhase === 'day'
+          ? '🔆'
+          : hud.timePhase === 'night'
+            ? '🌙'
+            : hud.timePhase === 'dusk'
+              ? '🌆'
+              : hud.timePhase === 'dawn'
+                ? '🌅'
+                : '☀️';
   const weatherIcon = hud.weather === 'storm' ? '⛈️' : hud.weather === 'rain' ? '🌧️' : '';
 
   const enterLabel = hud.nearbyVehicleName?.includes('বাস') ? '🚌 উঠুন!' : '🚘 উঠুন!';
@@ -784,11 +779,16 @@ export default function App() {
           <button
             type="button"
             onClick={() => engineRef.current?.cycleTimeWeather()}
-            title="দিন-রাত ও আবহাওয়া পাল্টান (T)"
-            className="bg-[#161a24] border border-white/15 text-slate-200 px-1.5 py-0.5 rounded-lg text-[0.7rem] font-medium whitespace-nowrap cursor-pointer tabular-nums"
+            title={`${hud.timeLabel} · ${hud.clockTime} · ${hud.weatherLabel} (T চেপে বেলা পাল্টান)`}
+            className="bg-[#161a24] border border-white/15 text-slate-200 px-2 py-0.5 rounded-lg text-[0.7rem] font-medium whitespace-nowrap cursor-pointer tabular-nums flex items-center gap-1"
           >
-            {timeIcon}
-            {weatherIcon} {hud.timeLabel}
+            <span>
+              {timeIcon}
+              {weatherIcon}
+            </span>
+            <span className="font-semibold text-[#faf5e6]">{hud.clockTime}</span>
+            <span className="text-slate-400 hidden sm:inline">· {hud.timeLabel}</span>
+            <span className="text-slate-300 text-[0.66rem]">· {hud.weatherLabel}</span>
           </button>
           <button
             type="button"
@@ -1259,6 +1259,38 @@ export default function App() {
                     onPointerDown={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
+                      engineRef.current?.toggleHeadlights();
+                    }}
+                    title="হেডলাইট অন / অফ (L)"
+                    className={`h-[28px] px-2 rounded-lg border active:translate-y-[1px] font-medium text-[0.68rem] flex items-center gap-1 cursor-pointer touch-none transition-colors ${
+                      hud.headlightsOn
+                        ? 'border-[#e2c275] bg-[#2c2512]/90 text-[#fef08a] opacity-100'
+                        : 'border-white/15 bg-[#0b0e14]/42 text-[#e2e6ef] opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      className={`w-3.5 h-3.5 ${hud.headlightsOn ? 'text-[#fef08a]' : 'text-slate-300'}`}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.85}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M9 6a6 6 0 0 0 0 12h2.5V6H9Z" />
+                      <path d="M14.5 8.5 20 7" />
+                      <path d="M14.5 12H21" />
+                      <path d="M14.5 15.5 20 17" />
+                    </svg>
+                    <span>লাইট</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onContextMenu={(e) => e.preventDefault()}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
                       engineRef.current?.setLookBack(true);
                     }}
                     onPointerUp={(e) => {
@@ -1293,14 +1325,12 @@ export default function App() {
                 <SteeringTouchPad onSteerChange={handleSteerChange} />
               </div>
 
-              {/* Bottom-Right: Translucent Gear Cluster & Brake/Accelerate Pedals */}
+              {/* Bottom-Right: Translucent Speed Readout & Brake/Accelerate Pedals */}
               <div className="pointer-events-auto absolute bottom-2 right-2 sm:bottom-3 sm:right-3 z-10">
                 <RacingPedals
                   onAnalogChange={handleAnalogControl}
                   speedKmh={hud.speedKmh}
                   isReverse={hud.isReverse}
-                  gear={hud.gear}
-                  rpm={hud.rpm}
                 />
               </div>
             </>
@@ -1420,12 +1450,12 @@ export default function App() {
                   F / E বা &quot;নামুন&quot; চেপে নামুন — বাইক, সিএনজি, কার, লোকাল বাস বা যবিপ্রবি বাসে উঠে যেকোনো সিটে বসুন!
                 </div>
                 <div className="bg-white/[0.07] border border-white/15 rounded-[10px] px-2.5 py-1.5 leading-snug">
-                  <strong className="text-[#ffd000] block mb-0.5">🚌 অটো-গিয়ার ও স্মার্ট ট্রাফিক</strong>
-                  বাস ও গাড়ি গিয়ার বদলে ধীরে ধীরে হাই স্পিডে উঠবে। জ্যামে ফাঁক গলে বের হবে, আর ধাক্কা দিলে পাবলিক ধাওয়া করবে!
+                  <strong className="text-[#ffd000] block mb-0.5">🚌 স্মার্ট ট্রাফিক ও রিয়েল ড্রাইভিং</strong>
+                  বাস ও গাড়ির আসল ওজন ও জড়তা অনুভব করুন! জ্যামে ফাঁক গলে ট্রাফিক চলবে, আর ধাক্কা দিলে বাস্তবের মতোই ক্ষতি হবে!
                 </div>
                 <div className="bg-white/[0.07] border border-white/15 rounded-[10px] px-2.5 py-1.5 leading-snug">
-                  <strong className="text-[#ffd000] block mb-0.5">⛈️ দিন-রাত, বৃষ্টি ও ⚡ চার্জ</strong>
-                  রাত ও বৃষ্টির ঝাপটায় (T) দৃশ্যমানতা কমবে ও হেডলাইট জ্বলবে! হলুদ দাগে চার্জ, গোলাপি দাগে ধাওয়া থামান।
+                  <strong className="text-[#ffd000] block mb-0.5">🌅 সকাল-দুপুর-সন্ধ্যা-রাত ও ⚡ চার্জ</strong>
+                  সময় অনুযায়ী (T) আকাশ বদলাবে; রাতে লাইট বাটন বা (L) চেপে হেডলাইট অন করুন! হলুদ দাগে চার্জ, গোলাপি দাগে ধাওয়া থামান।
                 </div>
               </div>
 

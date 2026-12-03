@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   createAgraniBankBannerTexture,
   createAllaharDanHotelBannerTexture,
@@ -31,6 +32,7 @@ import {
   createGrameenphoneSignTexture,
   createGroovedWhiteWallTexture,
   createHangingSnacksTexture,
+  createHeadlightConeTexture,
   createHomeOfHopeBannerTexture,
   createIficBankFasciaTexture,
   createIficBladeSignTexture,
@@ -63,6 +65,7 @@ import {
   createOpurHotelBannerTexture,
   createPlanBMosaicBannerTexture,
   createPolePosterWrapTexture,
+  createRadialLightPoolTexture,
   createRickshawBackArtTexture,
   createRickshawHoodTexture,
   createRoadsideGrassVergeTexture,
@@ -1066,32 +1069,126 @@ function createCatenaryWire(
   return new THREE.Mesh(geo, mat);
 }
 
+const _mergeRootInv = new THREE.Matrix4();
+const _mergeRelMat = new THREE.Matrix4();
+
+function pruneEmptyChildGroups(obj: THREE.Object3D, isRoot: boolean): void {
+  for (let i = obj.children.length - 1; i >= 0; i--) {
+    const ch = obj.children[i];
+    if (ch instanceof THREE.Group) {
+      pruneEmptyChildGroups(ch, false);
+      if (ch.children.length === 0) {
+        obj.remove(ch);
+      }
+    }
+  }
+  void isRoot;
+}
+
+function mergeStaticGroup(
+  root: THREE.Group,
+  shouldSkip?: (mesh: THREE.Mesh) => boolean
+): void {
+  root.updateMatrixWorld(true);
+  _mergeRootInv.copy(root.matrixWorld).invert();
+
+  const buckets = new Map<
+    string,
+    { mat: THREE.Material; hasUv: boolean; meshes: THREE.Mesh[] }
+  >();
+
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.InstancedMesh) return;
+    if (shouldSkip?.(obj)) return;
+    const mat = obj.material;
+    if (!mat || Array.isArray(mat) || !obj.geometry) return;
+    const hasUv = Boolean(obj.geometry.attributes.uv);
+    const key = `${mat.uuid}_${hasUv ? 1 : 0}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { mat, hasUv, meshes: [] };
+      buckets.set(key, bucket);
+    }
+    bucket.meshes.push(obj);
+  });
+
+  buckets.forEach(({ mat, hasUv, meshes }) => {
+    if (meshes.length <= 1) return;
+    const geos: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < meshes.length; i++) {
+      const m = meshes[i];
+      const src = m.geometry;
+      const g = src.index ? src.toNonIndexed() : src.clone();
+      g.clearGroups();
+      _mergeRelMat.multiplyMatrices(_mergeRootInv, m.matrixWorld);
+      g.applyMatrix4(_mergeRelMat);
+      if (!g.attributes.normal) {
+        g.computeVertexNormals();
+      }
+      const attrNames = Object.keys(g.attributes);
+      for (let a = 0; a < attrNames.length; a++) {
+        const name = attrNames[a];
+        if (name !== 'position' && name !== 'normal' && (!hasUv || name !== 'uv')) {
+          g.deleteAttribute(name);
+        }
+      }
+      geos.push(g);
+    }
+
+    const merged = mergeGeometries(geos, false);
+    for (let i = 0; i < geos.length; i++) {
+      geos[i].dispose();
+    }
+    if (!merged) return;
+
+    const first = meshes[0];
+    for (let i = 0; i < meshes.length; i++) {
+      const m = meshes[i];
+      m.parent?.remove(m);
+      m.geometry.dispose();
+    }
+    const mergedMesh = new THREE.Mesh(merged, mat);
+    mergedMesh.castShadow = first.castShadow;
+    mergedMesh.receiveShadow = first.receiveShadow;
+    root.add(mergedMesh);
+  });
+
+  pruneEmptyChildGroups(root, true);
+}
+
+const _treeTrunkMat = new THREE.MeshLambertMaterial({ color: 0x5c422c });
+const _palmFrondMat = new THREE.MeshLambertMaterial({ color: 0x267330, side: THREE.DoubleSide });
+const _krishGreenMat = new THREE.MeshLambertMaterial({ color: 0x256d2a });
+const _krishRedMat = new THREE.MeshLambertMaterial({ color: 0xd9381e });
+const _krishOrangeMat = new THREE.MeshLambertMaterial({ color: 0xea580c });
+const _rainCanopyMat1 = new THREE.MeshLambertMaterial({ color: 0x1e662b });
+const _rainCanopyMat2 = new THREE.MeshLambertMaterial({ color: 0x2b7a36 });
+
 export function buildBangladeshiTreeMesh(
   variant: 'krishnochura' | 'raintree' | 'palm',
   scale = 1
 ): THREE.Group {
   const g = new THREE.Group();
-  const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c422c });
 
   if (variant === 'palm') {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.2, 6.4, 7), trunkMat);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.2, 6.4, 7), _treeTrunkMat);
     trunk.position.y = 3.2;
     trunk.rotation.z = 0.05;
     g.add(trunk);
-    const frondMat = new THREE.MeshLambertMaterial({ color: 0x267330, side: THREE.DoubleSide });
     for (let i = 0; i < 7; i++) {
       const ang = (i / 7) * Math.PI * 2;
-      const frond = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.05, 2.3), frondMat);
+      const frond = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.05, 2.3), _palmFrondMat);
       frond.position.set(Math.sin(ang) * 1.05, 6.25, Math.cos(ang) * 1.05);
       frond.rotation.y = ang;
       frond.rotation.x = 0.35;
       g.add(frond);
     }
+    mergeStaticGroup(g);
     g.scale.setScalar(scale);
     return g;
   }
 
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, 3.8, 7), trunkMat);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, 3.8, 7), _treeTrunkMat);
   trunk.position.y = 1.9;
   g.add(trunk);
 
@@ -1101,7 +1198,7 @@ export function buildBangladeshiTreeMesh(
     [0.15, 4.1, 0.75],
   ];
   branchOffsets.forEach(([bx, by, bz]) => {
-    const br = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 1.9, 5), trunkMat);
+    const br = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 1.9, 5), _treeTrunkMat);
     br.position.set(bx * 0.5, by - 0.35, bz * 0.5);
     br.rotation.z = -bx * 0.55;
     br.rotation.x = bz * 0.55;
@@ -1109,17 +1206,13 @@ export function buildBangladeshiTreeMesh(
   });
 
   if (variant === 'krishnochura') {
-    const greenBaseMat = new THREE.MeshLambertMaterial({ color: 0x256d2a });
-    const redFlowerMat = new THREE.MeshLambertMaterial({ color: 0xd9381e });
-    const orangeFlowerMat = new THREE.MeshLambertMaterial({ color: 0xea580c });
-
     const greens: Array<[number, number, number, number]> = [
       [0, 4.7, 0, 1.85],
       [-1.3, 4.3, 0.5, 1.4],
       [1.3, 4.4, -0.4, 1.4],
     ];
     greens.forEach(([cx, cy, cz, r]) => {
-      const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), greenBaseMat);
+      const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), _krishGreenMat);
       m.scale.set(1.25, 0.65, 1.15);
       m.position.set(cx, cy, cz);
       g.add(m);
@@ -1135,15 +1228,13 @@ export function buildBangladeshiTreeMesh(
     blooms.forEach(([cx, cy, cz, r], i) => {
       const m = new THREE.Mesh(
         new THREE.DodecahedronGeometry(r, 0),
-        i % 2 === 0 ? redFlowerMat : orangeFlowerMat
+        i % 2 === 0 ? _krishRedMat : _krishOrangeMat
       );
       m.scale.set(1.3, 0.58, 1.2);
       m.position.set(cx, cy, cz);
       g.add(m);
     });
   } else {
-    const canopyMat1 = new THREE.MeshLambertMaterial({ color: 0x1e662b });
-    const canopyMat2 = new THREE.MeshLambertMaterial({ color: 0x2b7a36 });
     const lobes: Array<[number, number, number, number]> = [
       [0, 5.3, 0, 2.3],
       [-1.6, 4.7, 0.7, 1.75],
@@ -1154,7 +1245,7 @@ export function buildBangladeshiTreeMesh(
     lobes.forEach(([cx, cy, cz, r], i) => {
       const m = new THREE.Mesh(
         new THREE.DodecahedronGeometry(r, 1),
-        i % 2 === 0 ? canopyMat1 : canopyMat2
+        i % 2 === 0 ? _rainCanopyMat1 : _rainCanopyMat2
       );
       m.scale.set(1.2, 0.72, 1.15);
       m.position.set(cx, cy, cz);
@@ -1162,6 +1253,7 @@ export function buildBangladeshiTreeMesh(
     });
   }
 
+  mergeStaticGroup(g);
   g.scale.setScalar(scale);
   return g;
 }
@@ -1228,6 +1320,7 @@ export function buildRoadsideBushMesh(
     crownTop.position.set(0, 2.95, 0);
     g.add(crownTop);
 
+    mergeStaticGroup(g);
     g.rotation.y = sRot;
     g.scale.setScalar(scale);
     return g;
@@ -1249,6 +1342,7 @@ export function buildRoadsideBushMesh(
       leaf.rotation.x = 0.42 + (i % 3) * 0.12;
       g.add(leaf);
     }
+    mergeStaticGroup(g);
     g.scale.setScalar(scale);
     return g;
   }
@@ -1295,6 +1389,7 @@ export function buildRoadsideBushMesh(
     });
   }
 
+  mergeStaticGroup(g);
   g.rotation.y = sRot;
   g.scale.setScalar(scale);
   return g;
@@ -1315,8 +1410,199 @@ export function buildGrassTuftCluster(scale = 1, seed = 0): THREE.Group {
     blade.rotation.x = Math.sin(ang) * 0.36;
     g.add(blade);
   }
+  mergeStaticGroup(g);
   g.scale.setScalar(scale);
   return g;
+}
+
+const _poleConcreteMat = new THREE.MeshLambertMaterial({ color: 0x9ca3af });
+const _poleDarkMetalMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+const _poleWireMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
+const _poleInsulatorMat = new THREE.MeshLambertMaterial({ color: 0xdbeafe });
+const _polePosterMats: Record<number, THREE.MeshLambertMaterial> = {};
+
+// Night-reactive architectural lighting system (shared materials keep merged draw calls minimal)
+const _winDarkMat = new THREE.MeshLambertMaterial({ color: 0x162238 });
+const _winWarmMatA = new THREE.MeshLambertMaterial({
+  color: 0x1e293b,
+  emissive: 0xffcf70,
+  emissiveIntensity: 0,
+});
+const _winWarmMatB = new THREE.MeshLambertMaterial({
+  color: 0x1e293b,
+  emissive: 0xfde68a,
+  emissiveIntensity: 0,
+});
+const _winCoolMat = new THREE.MeshLambertMaterial({
+  color: 0x1e293b,
+  emissive: 0xdbeafe,
+  emissiveIntensity: 0,
+});
+const _winToggleMat = new THREE.MeshLambertMaterial({
+  color: 0x1e293b,
+  emissive: 0xffe08a,
+  emissiveIntensity: 0,
+});
+const _winMatPool: THREE.MeshLambertMaterial[] = [
+  _winDarkMat,
+  _winDarkMat,
+  _winDarkMat,
+  _winWarmMatA,
+  _winWarmMatB,
+  _winCoolMat,
+  _winToggleMat,
+];
+function pickBuildingWindowMat(): THREE.MeshLambertMaterial {
+  return _winMatPool[Math.floor(Math.random() * _winMatPool.length)];
+}
+
+const _shopOpenWarmMat = new THREE.MeshLambertMaterial({
+  color: 0x3b2c1d,
+  emissive: 0xffcf78,
+  emissiveIntensity: 0,
+});
+const _shopOpenCoolMat = new THREE.MeshLambertMaterial({
+  color: 0x22303c,
+  emissive: 0xe0f2fe,
+  emissiveIntensity: 0,
+});
+const _shopBulbFixtureMat = new THREE.MeshLambertMaterial({
+  color: 0x475569,
+  emissive: 0xfef08a,
+  emissiveIntensity: 0,
+});
+
+const _streetPoolMat = new THREE.MeshBasicMaterial({
+  color: 0xffcf72,
+  map: createRadialLightPoolTexture('street'),
+  transparent: true,
+  opacity: 0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -2,
+});
+_streetPoolMat.visible = false;
+
+const _streetHaloMat = new THREE.MeshBasicMaterial({
+  color: 0xffe8a3,
+  map: createRadialLightPoolTexture('bulb'),
+  transparent: true,
+  opacity: 0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
+_streetHaloMat.visible = false;
+
+const _shopLightPoolMat = new THREE.MeshBasicMaterial({
+  color: 0xffd78a,
+  map: createRadialLightPoolTexture('shop'),
+  transparent: true,
+  opacity: 0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -2,
+});
+_shopLightPoolMat.visible = false;
+
+const _nightEmissiveSigns: THREE.MeshLambertMaterial[] = [];
+const _nightExcludedMats = new Set<THREE.Material>([
+  _poleWireMat,
+  _streetPoolMat,
+  _streetHaloMat,
+  _shopLightPoolMat,
+]);
+const _tmpWorldPos = new THREE.Vector3();
+
+function convertBuildingBasicMatsToLit(
+  root: THREE.Object3D,
+  allowBacklitSigns: boolean,
+  extraExcluded?: Set<THREE.Material>
+): void {
+  root.updateMatrixWorld(true);
+  const converted = new Map<THREE.Material, THREE.MeshLambertMaterial>();
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.InstancedMesh) return;
+    const mat = obj.material;
+    if (!(mat instanceof THREE.MeshBasicMaterial)) return;
+    if (_nightExcludedMats.has(mat) || extraExcluded?.has(mat)) return;
+
+    let lit = converted.get(mat);
+    if (!lit) {
+      obj.getWorldPosition(_tmpWorldPos);
+      const isBacklitSign =
+        allowBacklitSigns &&
+        Boolean(mat.map) &&
+        !mat.transparent &&
+        mat.alphaTest === 0 &&
+        _tmpWorldPos.y > 1.0 &&
+        _tmpWorldPos.y < 6.0 &&
+        Math.random() < 0.54;
+      lit = new THREE.MeshLambertMaterial({
+        color: mat.color.clone(),
+        map: mat.map ?? null,
+        transparent: mat.transparent,
+        opacity: mat.opacity,
+        alphaTest: mat.alphaTest,
+        side: mat.side,
+        emissive: isBacklitSign ? new THREE.Color(0xfff1cf) : new THREE.Color(0x000000),
+        emissiveMap: isBacklitSign ? mat.map : null,
+        emissiveIntensity: 0,
+      });
+      if (isBacklitSign) {
+        _nightEmissiveSigns.push(lit);
+      }
+      converted.set(mat, lit);
+    }
+    obj.material = lit;
+  });
+}
+
+export function updateNightAtmosphere(
+  nightFactor: number,
+  loadSheddingActive: boolean,
+  nowSec: number
+): void {
+  const activeGlow = loadSheddingActive
+    ? 0
+    : Math.max(0, Math.min(1, (nightFactor - 0.16) / 0.52));
+  const e = activeGlow * activeGlow * (3 - 2 * activeGlow);
+
+  _winWarmMatA.emissiveIntensity = e * 0.96;
+  _winWarmMatB.emissiveIntensity = e * 0.80;
+  _winCoolMat.emissiveIntensity = e * 0.86;
+  const toggleWave = 0.5 + 0.5 * Math.sin(nowSec * 0.32);
+  _winToggleMat.emissiveIntensity = e * (toggleWave > 0.34 ? 0.88 : 0.08);
+
+  _shopOpenWarmMat.emissiveIntensity = e * 0.94;
+  _shopOpenCoolMat.emissiveIntensity = e * 0.82;
+  _shopBulbFixtureMat.emissiveIntensity = e * 1.1;
+
+  const showPools = e > 0.02;
+  _streetPoolMat.visible = showPools;
+  _streetPoolMat.opacity = e * 0.44;
+  _streetHaloMat.visible = showPools;
+  _streetHaloMat.opacity = e * 0.70;
+  _shopLightPoolMat.visible = showPools;
+  _shopLightPoolMat.opacity = e * 0.50;
+
+  for (let i = 0; i < _nightEmissiveSigns.length; i++) {
+    _nightEmissiveSigns[i].emissiveIntensity = e * 0.60;
+  }
+}
+
+function getSharedPolePosterMat(seed: number): THREE.MeshLambertMaterial {
+  const bucket = ((seed % 6) + 6) % 6;
+  if (!_polePosterMats[bucket]) {
+    _polePosterMats[bucket] = new THREE.MeshLambertMaterial({
+      map: createPolePosterWrapTexture(bucket),
+    });
+  }
+  return _polePosterMats[bucket];
 }
 
 export function buildUtilityPoleMesh(
@@ -1326,14 +1612,10 @@ export function buildUtilityPoleMesh(
   wireSpanZ = 20
 ): { group: THREE.Group; lampMat: THREE.MeshBasicMaterial } {
   const g = new THREE.Group();
-  const concreteMat = new THREE.MeshLambertMaterial({ color: 0x9ca3af });
-  const darkMetalMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
-  const wireMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
-  const insulatorMat = new THREE.MeshLambertMaterial({ color: 0xdbeafe });
-  const posterMat = new THREE.MeshLambertMaterial({ map: createPolePosterWrapTexture(seed) });
+  const posterMat = getSharedPolePosterMat(seed);
 
   // Tapered Bangladeshi concrete electric pole
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 7.6, 8), concreteMat);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 7.6, 8), _poleConcreteMat);
   post.position.y = 3.8;
   g.add(post);
 
@@ -1344,32 +1626,43 @@ export function buildUtilityPoleMesh(
   g.add(posterWrap);
 
   // Mid-height black telecom wire coil & grey transformer/junction box
-  const junctionBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.44, 0.24), darkMetalMat);
+  const junctionBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.44, 0.24), _poleDarkMetalMat);
   junctionBox.position.set(-side * 0.18, 4.45, 0);
-  const wireCoil = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.032, 5, 12), wireMat);
+  const wireCoil = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.032, 5, 12), _poleWireMat);
   wireCoil.position.set(0, 4.8, 0.14);
   g.add(junctionBox, wireCoil);
 
   // Upper steel cross-arms & ceramic insulators
   [6.45, 7.15].forEach((cy) => {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.08, 0.08), darkMetalMat);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.08, 0.08), _poleDarkMetalMat);
     arm.position.set(0, cy, 0);
     g.add(arm);
     [-0.55, 0, 0.55].forEach((ix) => {
-      const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.14, 6), insulatorMat);
+      const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.14, 6), _poleInsulatorMat);
       ins.position.set(ix, cy + 0.09, 0);
       g.add(ins);
     });
   });
 
   // Streetlight bracket arm facing into road
-  const lampArm = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.07, 0.07), darkMetalMat);
+  const lampArm = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.07, 0.07), _poleDarkMetalMat);
   lampArm.position.set(-side * 0.7, 5.75, 0);
   lampArm.rotation.z = -side * 0.14;
   const lampMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
   const lampHead = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.2), lampMat);
   lampHead.position.set(-side * 1.36, 5.84, 0);
   g.add(lampArm, lampHead);
+
+  // Warm bulb halo & road-illuminating golden pool at night
+  const bulbHaloH = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), _streetHaloMat);
+  bulbHaloH.rotation.x = -Math.PI / 2;
+  bulbHaloH.position.set(-side * 1.36, 5.74, 0);
+  const bulbHaloV = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.25), _streetHaloMat);
+  bulbHaloV.position.set(-side * 1.36, 5.68, 0);
+  const roadPool = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 9.6), _streetPoolMat);
+  roadPool.rotation.x = -Math.PI / 2;
+  roadPool.position.set(-side * 2.1, 0.135, 0);
+  g.add(bulbHaloH, bulbHaloV, roadPool);
 
   // Longitudinal sagging overhead power cables to the next pole along -Z
   [-0.55, 0, 0.55].forEach((ix, idx) => {
@@ -1378,31 +1671,38 @@ export function buildUtilityPoleMesh(
         [ix, 7.22, 0],
         [ix, 7.22, -wireSpanZ],
         0.55 + (idx % 2) * 0.14,
-        wireMat,
+        _poleWireMat,
         0.014
       )
     );
   });
-  g.add(createCatenaryWire([0, 4.82, 0], [0, 4.82, -wireSpanZ], 0.72, wireMat, 0.022));
+  g.add(createCatenaryWire([0, 4.82, 0], [0, 4.82, -wireSpanZ], 0.72, _poleWireMat, 0.022));
 
   // Cross-road sagging black wires (like frames 00:19, 00:48, 01:13)
   if (withCrossStreetWire && side === 1) {
     const spanX = -(ROAD_HALF_W * 2 + 2.8);
-    g.add(createCatenaryWire([-0.4, 6.52, 0], [spanX + 0.4, 6.52, 0], 0.65, wireMat, 0.016));
-    g.add(createCatenaryWire([-0.2, 4.85, 0], [spanX + 0.2, 4.85, -3.5], 0.85, wireMat, 0.015));
+    g.add(createCatenaryWire([-0.4, 6.52, 0], [spanX + 0.4, 6.52, 0], 0.65, _poleWireMat, 0.016));
+    g.add(createCatenaryWire([-0.2, 4.85, 0], [spanX + 0.2, 4.85, -3.5], 0.85, _poleWireMat, 0.015));
   }
 
+  mergeStaticGroup(
+    g,
+    (m) => m === lampHead || m.material === _streetHaloMat || m.material === _streetPoolMat
+  );
   return { group: g, lampMat };
 }
+
+const _bldgDarkGrilleMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+const _bldgShopVoidMat = new THREE.MeshLambertMaterial({ color: 0x0b1120 });
+const _bldgConcreteMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
 
 export function buildRoadsideBuildingMesh(variantIdx: number, side: -1 | 1): THREE.Group {
   const bGrp = new THREE.Group();
   const v = ((variantIdx % 6) + 6) % 6;
   const faceDir = side === 1 ? -1 : 1; // points toward road center (x = 0)
-  const darkGrilleMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
-  const glassMat = new THREE.MeshLambertMaterial({ color: 0x1d4ed8 });
-  const shopVoidMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
-  const concreteMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+  const darkGrilleMat = _bldgDarkGrilleMat;
+  const shopVoidMat = _bldgShopVoidMat;
+  const concreteMat = _bldgConcreteMat;
 
   if (v === 5) {
     // Corrugated-tin roadside shop / tea stall
@@ -1420,8 +1720,14 @@ export function buildRoadsideBuildingMesh(variantIdx: number, side: -1 | 1): THR
     const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 1.4, 0.14, d + 0.6), tinRoofMat);
     roof.position.set(faceDir * 0.55, h + 0.08, 0);
     roof.rotation.z = faceDir * -0.14;
-    const opening = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.3, d * 0.72), shopVoidMat);
+    const opening = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 2.3, d * 0.72),
+      _shopOpenWarmMat
+    );
     opening.position.set(faceDir * (w * 0.5 - 0.05), 1.15, 0);
+    const teaSpill = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 5.2), _shopLightPoolMat);
+    teaSpill.rotation.x = -Math.PI / 2;
+    teaSpill.position.set(faceDir * (w * 0.5 + 2.1), 0.05, 0);
     const banner = new THREE.Mesh(
       new THREE.PlaneGeometry(5.8, 1.05),
       new THREE.MeshBasicMaterial({
@@ -1442,7 +1748,9 @@ export function buildRoadsideBuildingMesh(variantIdx: number, side: -1 | 1): THR
     );
     snacks.position.set(faceDir * (w * 0.5 + 0.85), 1.65, 2.8);
     snacks.rotation.y = faceDir > 0 ? Math.PI / 2 : -Math.PI / 2;
-    bGrp.add(body, roof, opening, banner, snacks);
+    bGrp.add(body, roof, opening, teaSpill, banner, snacks);
+    convertBuildingBasicMatsToLit(bGrp, true);
+    mergeStaticGroup(bGrp, (m) => m.material === _shopLightPoolMat);
     return bGrp;
   }
 
@@ -1513,20 +1821,39 @@ export function buildRoadsideBuildingMesh(variantIdx: number, side: -1 | 1): THR
     if (fl < cfg.floors) {
       const wy = fl * floorH + 1.45;
       [-3.6, 0, 3.6].forEach((wz) => {
+        const winMat = pickBuildingWindowMat();
         const win = new THREE.Mesh(
           new THREE.BoxGeometry(0.14, 1.45, 2.5),
-          cfg.hasBrickWalls && wz < 0 ? glassMat : darkGrilleMat
+          winMat
         );
         win.position.set(faceDir * (w * 0.5 + 0.04), wy, wz);
         bGrp.add(win);
+        if (winMat !== _winDarkMat) {
+          // Subtle horizontal dark window grille bars over lit apartment windows
+          [-0.45, 0, 0.45].forEach((gy) => {
+            const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 2.48), darkGrilleMat);
+            bar.position.set(faceDir * (w * 0.5 + 0.13), wy + gy, wz);
+            bGrp.add(bar);
+          });
+        }
       });
     }
   }
 
-  // Ground floor recessed shopfront + corrugated tin awning + banner
-  const shopVoid = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.45, d * 0.84), shopVoidMat);
+  // Ground floor recessed shopfront + open shop lighting + corrugated tin awning + banner
+  const isShopOpen = v === 0 || v === 1 || v === 4;
+  const shopVoid = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 2.45, d * 0.84),
+    isShopOpen ? (v === 0 ? _shopOpenCoolMat : _shopOpenWarmMat) : shopVoidMat
+  );
   shopVoid.position.set(faceDir * (w * 0.5 - 0.04), 1.25, 0);
   bGrp.add(shopVoid);
+  if (isShopOpen) {
+    const sidewalkSpill = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 7.6), _shopLightPoolMat);
+    sidewalkSpill.rotation.x = -Math.PI / 2;
+    sidewalkSpill.position.set(faceDir * (w * 0.5 + 2.3), 0.05, 0);
+    bGrp.add(sidewalkSpill);
+  }
 
   const tinMat = new THREE.MeshLambertMaterial({
     map: createCorrugatedTinTexture(cfg.tinHex, '#1e293b', 5, 2),
@@ -1553,6 +1880,8 @@ export function buildRoadsideBuildingMesh(variantIdx: number, side: -1 | 1): THR
   sign.rotation.y = faceDir > 0 ? Math.PI / 2 : -Math.PI / 2;
   bGrp.add(sign);
 
+  convertBuildingBasicMatsToLit(bGrp, isShopOpen || v === 2);
+  mergeStaticGroup(bGrp, (m) => m.material === _shopLightPoolMat);
   return bGrp;
 }
 
@@ -1624,7 +1953,7 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   const steelGrilleMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
   const clothTarpMat = new THREE.MeshLambertMaterial({ color: 0xc2b9ab });
   const brickStepMat = new THREE.MeshLambertMaterial({ color: 0xb57b66 });
-  const warmShopLightMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+  const warmShopLightMat = _shopBulbFixtureMat;
   const yellowSteelMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
   const bluePipeMat = new THREE.MeshLambertMaterial({ color: 0x0284c7 });
   const pinkBkashMat = new THREE.MeshLambertMaterial({ color: 0xdb2777 });
@@ -1697,7 +2026,7 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   const addBlueGlassWindow = (wx: number, wy: number, w: number, h: number, zPos: number, halfGrille = false) => {
     const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, h + 0.14, 0.12), whiteFrameMat);
     frame.position.set(wx, wy, zPos);
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.14), blueGlassMat);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.14), pickBuildingWindowMat());
     glass.position.set(wx, wy, zPos - 0.02);
     const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.07, h, 0.16), whiteFrameMat);
     mullion.position.set(wx, wy, zPos - 0.03);
@@ -1721,7 +2050,7 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
     addBlueGlassWindow(0.75, wy, 2.25, 1.55, -3.42, idx === 0);
     const ventFrame = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.42, 0.12), whiteFrameMat);
     ventFrame.position.set(-1.1, wy + 0.45, -3.42);
-    const ventGlass = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.3, 0.14), blueGlassMat);
+    const ventGlass = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.3, 0.14), pickBuildingWindowMat());
     ventGlass.position.set(-1.1, wy + 0.45, -3.44);
     greenBrickBldg.add(ventFrame, ventGlass);
   });
@@ -1746,11 +2075,14 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   ssStep1.position.set(0, 0.08, -3.95);
   const ssStep2 = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.18, 1.05), brickStepMat);
   ssStep2.position.set(0, 0.26, -3.55);
-  const ssInteriorVoid = new THREE.Mesh(new THREE.BoxGeometry(5.1, 2.7, 2.2), shopVoidMat);
+  const ssInteriorVoid = new THREE.Mesh(new THREE.BoxGeometry(5.1, 2.7, 2.2), _shopOpenWarmMat);
   ssInteriorVoid.position.set(0, 1.45, -2.0);
   const ssCeilingLight = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.08, 0.8), warmShopLightMat);
   ssCeilingLight.position.set(0, 2.65, -2.1);
-  superShop.add(ssStep1, ssStep2, ssInteriorVoid, ssCeilingLight);
+  const ssSpill = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 4.8), _shopLightPoolMat);
+  ssSpill.rotation.x = -Math.PI / 2;
+  ssSpill.position.set(0, 0.05, -5.0);
+  superShop.add(ssStep1, ssStep2, ssInteriorVoid, ssCeilingLight, ssSpill);
 
   // Stocked indoor grocery display shelves (red counter + bright product rows inside)
   const ssCounter = new THREE.Mesh(
@@ -1857,7 +2189,7 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
     step.position.set(0.1, 0.08 + st * 0.16, -4.25 + st * 0.25);
     atmZone.add(step);
   });
-  const atmHallVoid = new THREE.Mesh(new THREE.BoxGeometry(3.65, 2.75, 2.2), shopVoidMat);
+  const atmHallVoid = new THREE.Mesh(new THREE.BoxGeometry(3.65, 2.75, 2.2), _shopOpenCoolMat);
   atmHallVoid.position.set(0.1, 1.48, -2.05);
   const atmBoothScreen = new THREE.Mesh(
     new THREE.BoxGeometry(0.75, 1.45, 0.45),
@@ -1867,7 +2199,10 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   const atmGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.32), warmShopLightMat);
   atmGlow.position.set(-0.25, 1.45, -2.49);
   atmGlow.rotation.y = Math.PI;
-  atmZone.add(atmHallVoid, atmBoothScreen, atmGlow);
+  const atmSpill = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), _shopLightPoolMat);
+  atmSpill.rotation.x = -Math.PI / 2;
+  atmSpill.position.set(0.1, 0.05, -5.0);
+  atmZone.add(atmHallVoid, atmBoothScreen, atmGlow, atmSpill);
 
   // Dutch-Bangla Bank PLC (সুলতান কুরিয়ার সার্ভিস কোড ABT) banner on left pillar over ATM steps
   const dbblSign = new THREE.Mesh(
@@ -1943,7 +2278,7 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   foodVillage.add(fvParapetL, fvParapetCapL, fvParapetR, fvParapetCapR, fvRailFront, fvRailCap);
 
   // Dark underground basement stairwell cavity + 6 descending concrete stair steps leading below
-  const fvDarkWell = new THREE.Mesh(new THREE.BoxGeometry(4.45, 2.55, 2.45), shopVoidMat);
+  const fvDarkWell = new THREE.Mesh(new THREE.BoxGeometry(4.45, 2.55, 2.45), _shopOpenWarmMat);
   fvDarkWell.position.set(0, 1.28, -2.05);
   const fvUndergroundDoor = new THREE.Mesh(
     new THREE.BoxGeometry(2.6, 1.35, 0.14),
@@ -1952,7 +2287,10 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   fvUndergroundDoor.position.set(-0.2, 0.68, -2.95);
   const fvBasementGlow = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.16, 0.18), warmShopLightMat);
   fvBasementGlow.position.set(-0.2, 1.38, -2.92);
-  foodVillage.add(fvDarkWell, fvUndergroundDoor, fvBasementGlow);
+  const fvSpill = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 4.6), _shopLightPoolMat);
+  fvSpill.rotation.x = -Math.PI / 2;
+  fvSpill.position.set(0, 0.05, -5.2);
+  foodVillage.add(fvDarkWell, fvUndergroundDoor, fvBasementGlow, fvSpill);
 
   // Descending stair treads stepping downward from sidewalk entry (z = -4.85) down into underground lobby (z = -3.15)
   for (let st = 0; st < 6; st++) {
@@ -2045,7 +2383,7 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   // 2F & 3F wide SS horizontal + diamond-ornament grille window bays & center square vent hole
   [4.95, 8.2].forEach((wy) => {
     [-3.05, 3.05].forEach((wx) => {
-      const winVoid = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.68, 0.16), shopVoidMat);
+      const winVoid = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.68, 0.16), pickBuildingWindowMat());
       winVoid.position.set(wx, wy, -3.12);
       wavyWhiteBldg.add(winVoid);
       for (let gy = -0.62; gy <= 0.63; gy += 0.26) {
@@ -2090,8 +2428,12 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   tahsinSnacks.rotation.y = Math.PI;
 
   // Ground Bay 2 (Center): মায়ের দোয়া স্টোর + blue counter + snack glass showcase + bottle rack + green wire cage
-  const mayerVoid = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.38, 0.35), shopVoidMat);
+  const mayerVoid = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.38, 0.35), _shopOpenWarmMat);
   mayerVoid.position.set(-0.1, 1.19, -3.08);
+  const mayerSpill = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 4.6), _shopLightPoolMat);
+  mayerSpill.rotation.x = -Math.PI / 2;
+  mayerSpill.position.set(-0.1, 0.05, -5.2);
+  wavyWhiteBldg.add(mayerSpill);
   const mayerBanner = new THREE.Mesh(
     new THREE.PlaneGeometry(4.05, 1.05),
     new THREE.MeshBasicMaterial({ map: createMayerDoaStoreBannerTexture() })
@@ -2409,11 +2751,11 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
     whiteBlueHouse.add(slab);
     if (idx < 2) {
       [-3.2, -0.6, 2.0].forEach((wx) => {
-        const bWin = new THREE.Mesh(new THREE.BoxGeometry(1.72, 1.42, 0.16), royalBlueWinMat);
+        const bWin = new THREE.Mesh(new THREE.BoxGeometry(1.72, 1.42, 0.16), pickBuildingWindowMat());
         bWin.position.set(wx, wy + 1.55, -2.92);
         whiteBlueHouse.add(bWin);
       });
-      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.05, 0.16), royalBlueWinMat);
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.05, 0.16), pickBuildingWindowMat());
       slit.position.set(4.6, wy + 1.5, -3.26);
       whiteBlueHouse.add(slit);
     }
@@ -2515,8 +2857,12 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   });
 
   // Ground floor (-X right): শামীম ভাইয়ের হোটেল + food showcase + table + corrugated tin awning
-  const shamimVoid = new THREE.Mesh(new THREE.BoxGeometry(9.8, 2.55, 0.5), shopVoidMat);
+  const shamimVoid = new THREE.Mesh(new THREE.BoxGeometry(9.8, 2.55, 0.5), _shopOpenWarmMat);
   shamimVoid.position.set(-3.7, 1.28, -3.02);
+  const shamimSpill = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 4.8), _shopLightPoolMat);
+  shamimSpill.rotation.x = -Math.PI / 2;
+  shamimSpill.position.set(-3.5, 0.05, -5.0);
+  ificBldg.add(shamimSpill);
   const shamimAwning = new THREE.Mesh(new THREE.BoxGeometry(10.1, 0.09, 2.6), tinSilverRoofMat);
   shamimAwning.position.set(-3.75, 2.86, -4.3);
   shamimAwning.rotation.x = 0.22;
@@ -2538,7 +2884,7 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   shamimTable.position.set(-3.1, 0.37, -4.65);
 
   // Ground floor (+X left exposed-brick wing): ডেন্টাল-চেম্বার, মেসার্স জাকিয়া ফার্মেসী (+ রকেট valance), ইউনুচ স্টোর
-  const wingVoid = new THREE.Mesh(new THREE.BoxGeometry(7.3, 2.55, 0.5), shopVoidMat);
+  const wingVoid = new THREE.Mesh(new THREE.BoxGeometry(7.3, 2.55, 0.5), _shopOpenCoolMat);
   wingVoid.position.set(5.1, 1.28, -3.02);
   const dentalBanner = new THREE.Mesh(
     new THREE.PlaneGeometry(1.45, 1.12),
@@ -2659,7 +3005,7 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
       cheek.position.set(bx + cx, 5.05, -3.72);
       rawCementBldg.add(cheek);
     });
-    const backWin = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.85, 0.16), shopVoidMat);
+    const backWin = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.85, 0.16), pickBuildingWindowMat());
     backWin.position.set(bx, 5.05, -3.22);
     const stub = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.15, 0.32), rawCementMat);
     stub.position.set(bx - 2.6, 7.32, -3.2);
@@ -3059,7 +3405,7 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
     whiteHouse3F.add(slab);
     if (idx < 2) {
       [-2.8, 0.4, 3.2].forEach((wx) => {
-        const bWin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.45, 0.16), royalBlueWinMat);
+        const bWin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.45, 0.16), pickBuildingWindowMat());
         bWin.position.set(wx, wy + 1.55, -2.94);
         whiteHouse3F.add(bWin);
       });
@@ -3298,7 +3644,7 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   });
   [4.8, 8.2].forEach((wy) => {
     [-4.5, 0, 4.5].forEach((wx) => {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.55, 0.16), darkGrilleMat);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.55, 0.16), pickBuildingWindowMat());
       win.position.set(wx, wy, -3.62);
       corner3F.add(win);
     });
@@ -3346,7 +3692,7 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
     const winH = fIdx === 2 ? 1.2 : 1.55;
     const frame = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.16, winH + 0.16, 0.14), maroonTrimMat);
     frame.position.set(-0.35, wy, -3.12);
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(winW, winH, 0.16), blueGlassMat);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(winW, winH, 0.16), pickBuildingWindowMat());
     glass.position.set(-0.35, wy, -3.14);
     floralBldg.add(frame, glass);
     for (let gy = -winH * 0.38; gy <= winH * 0.4; gy += 0.24) {
@@ -4199,7 +4545,7 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   gbbBase.position.set(0, 1.45, 0);
   [4.5, 7.5, 10.5].forEach((wy) => {
     [-3.6, 0, 3.6].forEach((wx) => {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.45, 0.16), blueGlassMat);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.45, 0.16), pickBuildingWindowMat());
       win.position.set(wx, wy, -3.12);
       greyBrickBldg.add(win);
     });
@@ -4368,7 +4714,7 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   });
   [4.5, 7.5].forEach((wy) => {
     [-3.6, 0, 3.6].forEach((wx) => {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.4, 0.16), darkGrilleMat);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.4, 0.16), pickBuildingWindowMat());
       win.position.set(wx, wy, -3.12);
       fatemaBldg.add(win);
     });
@@ -4440,6 +4786,17 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
     endGrass
   );
   opp.add(endSection);
+
+  // Add subtle warm sidewalk light spill pools in front of active evening shops along Shadhinota Shorok
+  [28.5, 44.0, 60.1, 75.3, 95.8, 104.3, 143.6, 185.0, -33.8, -44.2, -55.8, -69.5, -95.0].forEach((sx) => {
+    const spill = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 5.2), _shopLightPoolMat);
+    spill.rotation.x = -Math.PI / 2;
+    spill.position.set(sx, 0.05, roadEdgeZ + 2.2);
+    opp.add(spill);
+  });
+
+  // Convert unlit building/shop signboards on the opposite row into night-reactive lit materials
+  convertBuildingBasicMatsToLit(opp, true, new Set([darkWireMat]));
 }
 
 export function buildJustUniversityGate(
@@ -4835,7 +5192,7 @@ export function buildJustUniversityGate(
     pil.position.set(px, 5.4, 0.1);
     blueRoofBldg.add(pil);
     if (px < 22) {
-      const winLouver = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.4, 0.22), darkVoidMat);
+      const winLouver = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.4, 0.22), pickBuildingWindowMat());
       winLouver.position.set(px + 3.2, 8.0, 6.56);
       blueRoofBldg.add(winLouver);
     }
@@ -4886,7 +5243,7 @@ export function buildJustUniversityGate(
     redAcadBldg.add(fBand);
     if (fl < 6) {
       for (let wx = -23.5; wx <= 23.5; wx += 4.7) {
-        const win = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.85, 0.24), darkVoidMat);
+        const win = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.85, 0.24), pickBuildingWindowMat());
         win.position.set(wx, fl * 3.1 + 1.85, 6.82);
         redAcadBldg.add(win);
         if (fl === 0 && Math.abs(wx) % 2 < 1.5) {
@@ -4958,7 +5315,7 @@ export function buildJustUniversityGate(
   yellowBrickWing.add(ybBody, ybRoof);
   for (let fl = 0; fl < 4; fl++) {
     for (let wx = -13; wx <= 13; wx += 4.3) {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.7, 0.24), darkVoidMat);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.7, 0.24), pickBuildingWindowMat());
       win.position.set(wx, fl * 3.1 + 2.0, 6.08);
       yellowBrickWing.add(win);
     }
@@ -5105,7 +5462,6 @@ export function buildJustUniversityGate(
   const creamGroovedMat = new THREE.MeshLambertMaterial({
     map: createGroovedWhiteWallTexture(3, 5),
   });
-  const bronzeGlassMat = new THREE.MeshLambertMaterial({ color: 0x3b2824 });
   const terracottaOrangeMat = new THREE.MeshLambertMaterial({ color: 0xc4724f });
   const steelGrilleBarMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
 
@@ -5129,7 +5485,7 @@ export function buildJustUniversityGate(
     band.position.set(-3.45, fy + 1.55, 0.08);
     b3Group.add(band);
     [-9.72, -5.55, -1.35, 2.85].forEach((wx) => {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(3.25, 1.95, 0.22), bronzeGlassMat);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(3.25, 1.95, 0.22), pickBuildingWindowMat());
       win.position.set(wx, fy, 4.68);
       b3Group.add(win);
       if (fl === 0) {
@@ -5149,7 +5505,7 @@ export function buildJustUniversityGate(
   b3StairTopTrim.position.set(8.8, 18.4, 0.15);
   b3Group.add(b3StairTower, b3StairTopTrim);
   [4.2, 7.6, 11.0, 14.4].forEach((wy) => {
-    const slit = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.8, 0.22), darkVoidMat);
+    const slit = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.8, 0.22), pickBuildingWindowMat());
     slit.position.set(8.8, wy, 4.95);
     b3Group.add(slit);
   });
@@ -5162,7 +5518,6 @@ export function buildJustUniversityGate(
 
   const b4CoreMat = new THREE.MeshLambertMaterial({ map: createGroovedWhiteWallTexture(9, 6) });
   const b4PodiumStoneMat = new THREE.MeshLambertMaterial({ color: 0xd6d3cd });
-  const b4BlueGlassMat = new THREE.MeshLambertMaterial({ color: 0x2563eb });
   const b4LouverMat = new THREE.MeshLambertMaterial({ color: 0xc2b7ac });
 
   // Main 6-story building core (66m wide x 20.4m tall x 11.2m deep)
@@ -5191,7 +5546,7 @@ export function buildJustUniversityGate(
       const inBankPodium = fl === 1 && wx > 4.0 && wx < 29.0;
       if (inBankPodium) return;
       const onOrange = (wx > -21 && wx < -12) || (wx > 8 && wx < 25);
-      const win = new THREE.Mesh(new THREE.BoxGeometry(3.55, 1.85, 0.22), bronzeGlassMat);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(3.55, 1.85, 0.22), pickBuildingWindowMat());
       win.position.set(wx, wy, onOrange ? 6.08 : 5.72);
       b4Group.add(win);
     });
@@ -5219,7 +5574,7 @@ export function buildJustUniversityGate(
 
   // 2F Signature Trapezoidal Blue Reflective Curtain-Wall Bays flanking center louver fins (P8_17, P10_16)
   [-7.4, 7.4].forEach((gx) => {
-    const glassBay = new THREE.Mesh(new THREE.BoxGeometry(8.6, 2.95, 0.24), b4BlueGlassMat);
+    const glassBay = new THREE.Mesh(new THREE.BoxGeometry(8.6, 2.95, 0.24), pickBuildingWindowMat());
     glassBay.position.set(gx, 5.25, 0.72);
     bankPodium.add(glassBay);
     // Vertical & horizontal aluminum mullions
@@ -5352,7 +5707,7 @@ export function buildJustUniversityGate(
     band.position.y = fl * 3.45 + 3.4;
     solarHall.add(band);
     for (let wx = -15.5; wx <= 15.5; wx += 4.4) {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.8, 0.22), darkVoidMat);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.8, 0.22), pickBuildingWindowMat());
       win.position.set(wx, fl * 3.45 + 1.85, 6.05);
       solarHall.add(win);
     }
@@ -5438,6 +5793,8 @@ export function buildJustUniversityGate(
   if (frontageAndOppositeOnly) {
     // Only keep hero opposite Shadhinota Shorok row; full campus & roads come from OSM GeoJSON
     buildShadhinotaOppositeRow(grp);
+    convertBuildingBasicMatsToLit(grp, false, new Set([eastWireMat]));
+    mergeStaticGroup(grp, (m) => m.material === _shopLightPoolMat);
     scene.add(grp);
     return grp;
   }
@@ -5521,7 +5878,6 @@ export function buildJustUniversityGate(
 
   // 3. ACADEMIC BUILDING COMPLEX (visible straight through the gate: orange & white facade!)
   const acadBrickMat = new THREE.MeshLambertMaterial({ map: createTerracottaWallTexture(2, 6) });
-  const winDark = new THREE.MeshBasicMaterial({ color: 0x1e293b });
   const acadGrp = new THREE.Group();
   const acadBody = new THREE.Mesh(
     new THREE.BoxGeometry(15.5, 17.5, 11.5),
@@ -5534,7 +5890,7 @@ export function buildJustUniversityGate(
     const fy = 2.4 + fl * 2.55;
     const brickBand = new THREE.Mesh(new THREE.BoxGeometry(9.6, 1.85, 0.24), orangeFacadeMat);
     brickBand.position.set(-1.4, fy, 5.82);
-    const winBay = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.65, 0.24), winDark);
+    const winBay = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.65, 0.24), pickBuildingWindowMat());
     winBay.position.set(4.8, fy, 5.82);
     acadGrp.add(brickBand, winBay);
   }
@@ -5728,6 +6084,8 @@ export function buildJustUniversityGate(
   // Opposite side of Shadhinota Shorok (authentic buildings, shops, drains & green highway sign)
   buildShadhinotaOppositeRow(grp);
 
+  convertBuildingBasicMatsToLit(grp, false, new Set([eastWireMat]));
+  mergeStaticGroup(grp, (m) => m.material === _shopLightPoolMat);
   grp.rotation.y = -Math.PI / 2;
   grp.position.set(ROAD_HALF_W + 5.2, 0, -34);
   scene.add(grp);
@@ -6313,17 +6671,20 @@ export function buildPlayerRickshaw(
   playerWheels.push(wFront, wRearL, wRearR);
 
   const headlightBeam = new THREE.Mesh(
-    new THREE.ConeGeometry(2.2, 11, 12, 1, true),
+    new THREE.CylinderGeometry(0.10, 0.92, 3.1, 14, 1, true),
     new THREE.MeshBasicMaterial({
-      color: 0xfef08a,
+      color: 0xfff4c2,
+      map: createHeadlightConeTexture(),
       transparent: true,
-      opacity: 0.08,
-      side: THREE.DoubleSide,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      side: THREE.FrontSide,
       depthWrite: false,
     })
   );
-  headlightBeam.rotation.x = -Math.PI / 2;
-  headlightBeam.position.set(0, 1.05, -6.8);
+  headlightBeam.rotation.x = Math.PI / 2 - 0.34;
+  headlightBeam.position.set(0, 0.56, -2.70);
+  headlightBeam.visible = false;
   headlightBeam.userData.isLightBeam = true;
   playerGroup.add(headlightBeam);
 

@@ -225,7 +225,14 @@ export interface EnterableCandidate {
 
 export type TimeOfDayPhase = 'day' | 'dusk' | 'night' | 'dawn';
 
-export type WeatherState = 'clear' | 'rain' | 'storm';
+export type WeatherState =
+  | 'sunny'
+  | 'partly_cloudy'
+  | 'overcast'
+  | 'heatwave'
+  | 'clear'
+  | 'rain'
+  | 'storm';
 
 export interface SeatOffset {
   x: number;
@@ -273,6 +280,7 @@ export interface HudSnapshot {
   gameOverReason: 'bus' | 'battery' | 'crowd' | null;
   timePhase: TimeOfDayPhase;
   timeLabel: string;
+  clockTime: string;
   weather: WeatherState;
   weatherLabel: string;
   visibilityPct: number;
@@ -282,9 +290,8 @@ export interface HudSnapshot {
   autoDriverEnabled: boolean;
   doorOpen: boolean;
   hasDoor: boolean;
-  gear: number;
-  rpm: number;
   camAdjusted: boolean;
+  headlightsOn: boolean;
 }
 
 export interface ToastMessage {

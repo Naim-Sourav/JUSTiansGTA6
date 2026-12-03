@@ -35,11 +35,21 @@ import {
   buildTruck,
   buildUtilityPoleMesh,
   ROAD_HALF_W,
+  updateNightAtmosphere,
   updateVehicleDoors,
 } from './models';
 import {
+  createSkySystem,
+  formatClockTime,
+  getTimePhaseInfo,
+  type SkyWeatherInputs,
+} from './sky';
+import {
   createBrickFootpathTexture,
+  createHeadlightConeTexture,
+  createHeadlightGroundTexture,
   createPatchedAsphaltTexture,
+  createRadialLightPoolTexture,
   getPaintScrapeTexture,
   getSolidWhiteAlphaMap,
   prewarmDamageTextures,
@@ -60,39 +70,12 @@ import type {
   SeatOffset,
   SpecialPad,
   SubHull,
-  TimeOfDayPhase,
   TrafficEntity,
   VehicleKind,
   VehicleSeat,
   WaitingPassenger,
   WeatherState,
 } from './types';
-
-// Pre-allocated colors for zero-GC day/night & weather transitions
-const _skyDay = new THREE.Color(0xd5dfe8);
-const _skyDusk = new THREE.Color(0xe58d67);
-const _skyNight = new THREE.Color(0x0c1324);
-const _skyDawn = new THREE.Color(0x9ab8d4);
-const _skyStormDay = new THREE.Color(0x6b7c8f);
-const _skyStormNight = new THREE.Color(0x090f1c);
-const _skyMix = new THREE.Color();
-const _stormTint = new THREE.Color();
-
-const _sunDay = new THREE.Color(0xfff7e6);
-const _sunDusk = new THREE.Color(0xff9c5b);
-const _sunNight = new THREE.Color(0x7aa2d8);
-const _sunMix = new THREE.Color();
-
-const _hemiSkyDay = new THREE.Color(0xdbeafe);
-const _hemiSkyNight = new THREE.Color(0x283a5e);
-const _hemiGroundDay = new THREE.Color(0x4b5563);
-const _hemiGroundNight = new THREE.Color(0x161b26);
-const _hemiSkyMix = new THREE.Color();
-const _hemiGroundMix = new THREE.Color();
-
-const _roadDryTint = new THREE.Color(0xffffff);
-const _roadWetTint = new THREE.Color(0x687382);
-const _roadTintMix = new THREE.Color();
 
 // Zero-GC first-person cockpit camera helpers
 const _fpEye = new THREE.Vector3();
@@ -366,6 +349,7 @@ export interface BaperRastaEngine {
   setActiveSeat: (index: number) => void;
   toggleAutoDriver: () => void;
   toggleVehicleDoor: () => void;
+  toggleHeadlights: () => void;
   dispose: () => void;
 }
 
@@ -405,9 +389,6 @@ export function createBaperRastaEngine(
     steerAngle: 0,
     velX: 0,
     velZ: 0,
-    gear: 0,
-    gearShiftTimer: 0,
-    rpm: 0,
     smoothGas: 0,
     smoothBrake: 0,
     wasHeavyBraking: false,
@@ -439,11 +420,18 @@ export function createBaperRastaEngine(
     roadEventTimer: 12.0,
     bombCooldown: 0,
     loadSheddingTimer: 0,
-    dayTime: 0.14, // 0..1 cycle (0.0-0.42 day, 0.42-0.54 dusk, 0.54-0.88 night, 0.88-1.0 dawn)
-    weather: 'clear' as WeatherState,
-    weatherTimer: 18,
+    dayTime: 0.47, // 24h clock: 0.00 = midnight, 0.25 = 6 AM, 0.50 = noon, 0.75 = 6 PM
+    lastDayTime: 0.47,
+    dayCount: 1,
+    nightCount: -1,
+    wasInNight: false,
+    weather: 'partly_cloudy' as WeatherState,
+    dailyForecast: 'mixed' as 'mixed' | 'sunny_day' | 'cloudy_day' | 'heat_day',
+    weatherTimer: 22,
+    sunOcclusion: 0,
+    weatherToastCooldown: 0,
     rainIntensity: 0,
-    windGust: -3.5,
+    windGust: -1.2,
     lightningFlash: 0,
     lightningTimer: 5,
     rainSplashTimer: 0,
@@ -480,6 +468,7 @@ export function createBaperRastaEngine(
     activeSeatIndex: 0,
     autoDriverEnabled: false,
     doorManualOpen: false,
+    headlightsOn: false,
     boardingAnim: null as {
       phase: 'opening_enter' | 'opening_exit';
       timer: number;
@@ -507,12 +496,12 @@ export function createBaperRastaEngine(
 
   const isSoftwareGl = detectSoftwareWebGL();
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xd5dfe8);
-  scene.fog = new THREE.FogExp2(0xd5dfe8, 0.0078);
+  scene.background = new THREE.Color(0xc8dff2);
+  scene.fog = new THREE.FogExp2(0xc8dff2, 0.0058);
 
   const initW = mountEl.clientWidth || window.innerWidth;
   const initH = mountEl.clientHeight || window.innerHeight;
-  const camera = new THREE.PerspectiveCamera(60, initW / Math.max(1, initH), 0.1, 320);
+  const camera = new THREE.PerspectiveCamera(60, initW / Math.max(1, initH), 0.1, 235);
 
   const renderer = new THREE.WebGLRenderer({
     antialias: !isSoftwareGl,
@@ -521,7 +510,9 @@ export function createBaperRastaEngine(
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.shadowMap.enabled = !isSoftwareGl;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.25));
   renderer.setSize(initW, initH, false);
   renderer.domElement.style.display = 'block';
   renderer.domElement.style.width = '100%';
@@ -534,14 +525,40 @@ export function createBaperRastaEngine(
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
   scene.environment = envTarget.texture;
+  scene.environmentIntensity = 0.56;
   pmremGenerator.dispose();
 
-  const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x4b5563, 0.72);
+  const skySystem = createSkySystem(isSoftwareGl);
+  scene.add(skySystem.mesh);
+
+  const hemiLight = new THREE.HemisphereLight(0xd8ecff, 0x545d68, 0.66);
   scene.add(hemiLight);
 
-  const dirLight = new THREE.DirectionalLight(0xfff7e6, 0.92);
-  dirLight.position.set(22, 42, 18);
+  const dirLight = new THREE.DirectionalLight(0xfff6dc, 1.5);
+  dirLight.position.set(12, 42, -38);
+  dirLight.target.position.set(0, 0, -18);
+  dirLight.castShadow = !isSoftwareGl;
+  dirLight.shadow.mapSize.set(1024, 1024);
+  dirLight.shadow.camera.near = 2;
+  dirLight.shadow.camera.far = 115;
+  dirLight.shadow.camera.left = -30;
+  dirLight.shadow.camera.right = 30;
+  dirLight.shadow.camera.top = 56;
+  dirLight.shadow.camera.bottom = -22;
+  dirLight.shadow.bias = -0.0007;
+  dirLight.shadow.normalBias = 0.035;
   scene.add(dirLight);
+  scene.add(dirLight.target);
+
+  const playerHeadlightSpot = new THREE.SpotLight(0xfff1c4, 0, 62, Math.PI * 0.25, 0.68, 1.0);
+  playerHeadlightSpot.position.set(0, 1.0, -1.5);
+  playerHeadlightSpot.target.position.set(0, 0, -16);
+  scene.add(playerHeadlightSpot);
+  scene.add(playerHeadlightSpot.target);
+
+  const streetPointLightA = new THREE.PointLight(0xffca6b, 0, 22, 1.25);
+  const streetPointLightB = new THREE.PointLight(0xffca6b, 0, 22, 1.25);
+  scene.add(streetPointLightA, streetPointLightB);
 
   let roadAsphaltTex: THREE.CanvasTexture | null = null;
   let brickFootpathTex: THREE.CanvasTexture | null = null;
@@ -570,6 +587,37 @@ export function createBaperRastaEngine(
   let playerWheels: THREE.Group[] = [];
   let headlightBeam: THREE.Mesh;
   let activeVehicleBeam: THREE.Mesh;
+  let activeRoadLightPool: THREE.Mesh;
+  let currentNightFactor = 0;
+
+  interface CachedHeadlightEntry {
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    hasMap: boolean;
+    lx: number;
+    ly: number;
+    lz: number;
+  }
+
+  interface NpcHeadlightSlot {
+    poolMesh: THREE.Mesh;
+    poolMat: THREE.MeshBasicMaterial;
+    flareA: THREE.Sprite;
+    flareAMat: THREE.SpriteMaterial;
+    flareB: THREE.Sprite;
+    flareBMat: THREE.SpriteMaterial;
+  }
+
+  const MAX_NPC_BEAMS = 14;
+  const npcHeadlightPool: NpcHeadlightSlot[] = [];
+  let npcPoolGeo: THREE.PlaneGeometry;
+  let playerFlareA: THREE.Sprite;
+  let playerFlareAMat: THREE.SpriteMaterial;
+  let playerFlareB: THREE.Sprite;
+  let playerFlareBMat: THREE.SpriteMaterial;
+  const _hlInvMat = new THREE.Matrix4();
+  const _hlTmpVec = new THREE.Vector3();
+
   let playerAvatar: THREE.Group;
   let avatarLimbs: AvatarLimbs;
 
@@ -596,6 +644,7 @@ export function createBaperRastaEngine(
   function syncCampusOverlapVisibility(): void {
     if (!justCampusGroup) return;
     const campusZ = justCampusGroup.position.z;
+    justCampusGroup.visible = campusZ > -280 && campusZ < 320;
     for (let i = 0; i < roadsideBuildings.length; i++) {
       const b = roadsideBuildings[i];
       const relLx = b.position.z - campusZ;
@@ -619,6 +668,27 @@ export function createBaperRastaEngine(
     }
   }
 
+  function configureShadowProps(
+    obj: THREE.Object3D,
+    cast: boolean,
+    receive: boolean,
+    skipLowCampusMeshes = false
+  ): void {
+    if (isSoftwareGl) return;
+    obj.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      if (child.material instanceof THREE.MeshBasicMaterial) return;
+      if (child.userData?.isHeadlight || child.userData?.isTaillight) return;
+      if (child.geometry instanceof THREE.RingGeometry) return;
+      if (receive) child.receiveShadow = true;
+      if (cast) {
+        if (child.geometry instanceof THREE.PlaneGeometry) return;
+        if (skipLowCampusMeshes && child.position.y <= 0.25) return;
+        child.castShadow = true;
+      }
+    });
+  }
+
   function buildEnvironment(): void {
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(460, 460),
@@ -626,6 +696,7 @@ export function createBaperRastaEngine(
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.22;
+    ground.receiveShadow = !isSoftwareGl;
     scene.add(ground);
 
     roadAsphaltTex = createPatchedAsphaltTexture();
@@ -633,6 +704,7 @@ export function createBaperRastaEngine(
     const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF_W * 2, 420), roadMeshMat);
     roadMesh.rotation.x = -Math.PI / 2;
     roadMesh.position.y = 0.01;
+    roadMesh.receiveShadow = !isSoftwareGl;
     scene.add(roadMesh);
 
     // Gently sloped dusty-gravel edge berms blending asphalt seamlessly into the lower sandy shoulders
@@ -641,6 +713,7 @@ export function createBaperRastaEngine(
       const berm = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.04, 420), roadBermMat);
       berm.position.set(side * (ROAD_HALF_W + 0.43), -0.056, 0);
       berm.rotation.z = -side * 0.12;
+      berm.receiveShadow = !isSoftwareGl;
       scene.add(berm);
     });
 
@@ -654,6 +727,7 @@ export function createBaperRastaEngine(
         side === -1 ? footpathMatL : footpathMatR
       );
       fp.position.set(side * (ROAD_HALF_W + 2.9), SHOULDER_Y - 0.06, 0);
+      fp.receiveShadow = !isSoftwareGl;
       scene.add(fp);
     });
 
@@ -672,6 +746,7 @@ export function createBaperRastaEngine(
         );
         pGrp.position.set(side * (ROAD_HALF_W + 1.35), SHOULDER_Y, z);
         pGrp.userData.side = side;
+        configureShadowProps(pGrp, true, false);
         scene.add(pGrp);
         streetPoles.push(pGrp);
         streetLampMats.push(pLampMat);
@@ -689,6 +764,7 @@ export function createBaperRastaEngine(
       wGrp.userData.walkSpeed = 1.2 + (i % 3) * 0.35;
       wGrp.userData.walkDir = i % 2 === 0 ? -1 : 1;
       wGrp.rotation.y = wGrp.userData.walkDir > 0 ? Math.PI : 0;
+      configureShadowProps(wGrp, true, false);
       scene.add(wGrp);
       footpathWalkers.push(wGrp);
     }
@@ -700,6 +776,7 @@ export function createBaperRastaEngine(
         const bGrp = buildRoadsideBuildingMesh(i + sIdx * 2, side);
         bGrp.position.set(side * (ROAD_HALF_W + 8.2), SHOULDER_Y, z);
         bGrp.userData.side = side;
+        configureShadowProps(bGrp, true, true);
         scene.add(bGrp);
         roadsideBuildings.push(bGrp);
       });
@@ -714,12 +791,14 @@ export function createBaperRastaEngine(
         const tMesh = buildBangladeshiTreeMesh(variant, 0.95 + ((i + sIdx) % 3) * 0.1);
         tMesh.position.set(side * (ROAD_HALF_W + 4.4), SHOULDER_Y, z + (side === 1 ? 6 : 0));
         tMesh.userData.side = side;
+        configureShadowProps(tMesh, true, false);
         scene.add(tMesh);
         roadsideTrees.push(tMesh);
       });
     }
 
     justCampusGroup = buildJustUniversityGate(scene);
+    configureShadowProps(justCampusGroup, true, true, true);
     syncCampusOverlapVisibility();
   }
 
@@ -746,7 +825,7 @@ export function createBaperRastaEngine(
       brakeForce: 9.2,
       drag: 0.42,
       turnRate: 2.35,
-      steerSpeed: 6.0,
+      steerSpeed: 9.5,
       grip: 9.2,
       mass: 1.0,
       pitchFactor: 0.0026,
@@ -795,7 +874,7 @@ export function createBaperRastaEngine(
       brakeForce: 9.2,
       drag: 0.28,
       turnRate: 1.38,
-      steerSpeed: 3.4,
+      steerSpeed: 7.2,
       grip: 6.2,
       mass: 4.2,
       pitchFactor: 0.0034,
@@ -842,7 +921,7 @@ export function createBaperRastaEngine(
       brakeForce: 7.8,
       drag: 0.26,
       turnRate: 1.15,
-      steerSpeed: 2.8,
+      steerSpeed: 6.5,
       grip: 5.4,
       mass: 6.5,
       pitchFactor: 0.0042,
@@ -867,6 +946,10 @@ export function createBaperRastaEngine(
     state.activeVehicle = tesla;
     playerDriverGroup.visible = true;
     playerAvatar.visible = false;
+    drivableVehicles.forEach((dv) => {
+      syncVehicleHeadlightLenses(dv, false);
+      configureShadowProps(dv.mesh, true, false);
+    });
   }
 
   buildEnvironment();
@@ -880,19 +963,118 @@ export function createBaperRastaEngine(
   playerAvatar = avatarRefs.avatar;
   avatarLimbs = avatarRefs.limbs;
 
-  // Universal forward headlight cone for hijacked vehicles (cars, CNGs, motos, buses)
+  const hlGroundSingleTex = createHeadlightGroundTexture(false);
+  const hlGroundDualTex = createHeadlightGroundTexture(true);
+  const hlConeTex = createHeadlightConeTexture();
+
+  // Short downward-tilted volumetric flare bridging vehicle headlamps down to the asphalt
   activeVehicleBeam = new THREE.Mesh(
-    new THREE.ConeGeometry(2.8, 14, 14, 1, true),
+    new THREE.CylinderGeometry(0.12, 1.15, 3.4, 14, 1, true),
     new THREE.MeshBasicMaterial({
-      color: 0xfef08a,
+      color: 0xfff4c2,
+      map: hlConeTex,
       transparent: true,
       opacity: 0,
+      blending: THREE.AdditiveBlending,
       side: THREE.FrontSide,
       depthWrite: false,
     })
   );
   activeVehicleBeam.visible = false;
   scene.add(activeVehicleBeam);
+
+  // Ground-hugging additive road illumination pool ahead of the vehicle
+  activeRoadLightPool = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({
+      color: 0xfff5d1,
+      map: hlGroundSingleTex,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
+  activeRoadLightPool.visible = false;
+  scene.add(activeRoadLightPool);
+
+  // Zero-GC pool of road light beams & front headlamp glare sprites for nighttime traffic vehicles
+  const bulbGlowTex = createRadialLightPoolTexture('bulb');
+  npcPoolGeo = new THREE.PlaneGeometry(1, 1);
+  for (let i = 0; i < MAX_NPC_BEAMS; i++) {
+    const poolMat = new THREE.MeshBasicMaterial({
+      color: 0xfff5d1,
+      map: hlGroundDualTex,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const poolMesh = new THREE.Mesh(npcPoolGeo, poolMat);
+    poolMesh.visible = false;
+    poolMesh.frustumCulled = false;
+    scene.add(poolMesh);
+
+    const flareAMat = new THREE.SpriteMaterial({
+      map: bulbGlowTex,
+      color: 0xfff7cf,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: true,
+    });
+    const flareA = new THREE.Sprite(flareAMat);
+    flareA.visible = false;
+    scene.add(flareA);
+
+    const flareBMat = new THREE.SpriteMaterial({
+      map: bulbGlowTex,
+      color: 0xfff7cf,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: true,
+    });
+    const flareB = new THREE.Sprite(flareBMat);
+    flareB.visible = false;
+    scene.add(flareB);
+
+    npcHeadlightPool.push({ poolMesh, poolMat, flareA, flareAMat, flareB, flareBMat });
+  }
+
+  playerFlareAMat = new THREE.SpriteMaterial({
+    map: bulbGlowTex,
+    color: 0xfff7cf,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: true,
+  });
+  playerFlareA = new THREE.Sprite(playerFlareAMat);
+  playerFlareA.visible = false;
+  scene.add(playerFlareA);
+
+  playerFlareBMat = new THREE.SpriteMaterial({
+    map: bulbGlowTex,
+    color: 0xfff7cf,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: true,
+  });
+  playerFlareB = new THREE.Sprite(playerFlareBMat);
+  playerFlareB.visible = false;
+  scene.add(playerFlareB);
 
   // Zero-GC 3D Rain Squall Buffer (single LineSegments draw call)
   rainPositions = new Float32Array(RAIN_COUNT * 6);
@@ -923,6 +1105,9 @@ export function createBaperRastaEngine(
   const cockpitManager = new CockpitManager(scene);
 
   createDrivableVehicles();
+  if (state.activeVehicle) {
+    syncVehicleHeadlightLenses(state.activeVehicle, false);
+  }
   prewarmDamageTextures();
 
   if (!isSoftwareGl) {
@@ -988,14 +1173,14 @@ export function createBaperRastaEngine(
   );
 
   function spawnDebris(x: number, y: number, z: number, color: number): void {
-    if (debrisParticles.length >= 160) return;
+    if (debrisParticles.length >= 96) return;
     let mat = sharedDebrisMats.get(color);
     if (!mat) {
       mat = new THREE.MeshLambertMaterial({ color });
       sharedDebrisMats.set(color, mat);
     }
     for (let i = 0; i < 6; i++) {
-      if (debrisParticles.length >= 160) break;
+      if (debrisParticles.length >= 96) break;
       const sz = 0.14 + Math.random() * 0.22;
       const m = new THREE.Mesh(sharedDebrisGeo, mat);
       m.scale.setScalar(sz);
@@ -1018,8 +1203,8 @@ export function createBaperRastaEngine(
   }
 
   function spawnGlassShards(x: number, y: number, z: number, count = 12): void {
-    if (debrisParticles.length >= 160) return;
-    const maxSpawn = Math.min(count, 160 - debrisParticles.length);
+    if (debrisParticles.length >= 96) return;
+    const maxSpawn = Math.min(count, 96 - debrisParticles.length);
     for (let i = 0; i < maxSpawn; i++) {
       const w = 0.11 + Math.random() * 0.16;
       const h = 0.08 + Math.random() * 0.14;
@@ -1203,8 +1388,8 @@ export function createBaperRastaEngine(
   }
 
   function spawnSparks(x: number, y: number, z: number, count = 10): void {
-    if (debrisParticles.length >= 160) return;
-    const maxSpawn = Math.min(count, 160 - debrisParticles.length);
+    if (debrisParticles.length >= 96) return;
+    const maxSpawn = Math.min(count, 96 - debrisParticles.length);
     for (let i = 0; i < maxSpawn; i++) {
       const m = new THREE.Mesh(sharedSparkGeo, sharedSparkMats[i % sharedSparkMats.length]);
       m.userData.sharedGeo = true;
@@ -1338,23 +1523,69 @@ export function createBaperRastaEngine(
     specialPads.push({ mesh: pGrp, kind, x: padX, z: padZ, used: false });
   }
 
+  function ensureHeadlightEntries(root: THREE.Group): CachedHeadlightEntry[] {
+    const existing = root.userData.headlightEntries as CachedHeadlightEntry[] | undefined;
+    if (existing) return existing;
+
+    const entries: CachedHeadlightEntry[] = [];
+    const prevX = root.position.x;
+    const prevY = root.position.y;
+    const prevZ = root.position.z;
+    const prevRx = root.rotation.x;
+    const prevRy = root.rotation.y;
+    const prevRz = root.rotation.z;
+    root.position.set(0, 0, 0);
+    root.rotation.set(0, 0, 0);
+    root.updateMatrixWorld(true);
+    _hlInvMat.copy(root.matrixWorld).invert();
+
+    root.traverse((child) => {
+      if (!(child instanceof THREE.Mesh) || !child.userData?.isHeadlight) return;
+      const mat = child.material;
+      if (!(mat instanceof THREE.MeshBasicMaterial)) return;
+      child.getWorldPosition(_hlTmpVec).applyMatrix4(_hlInvMat);
+      entries.push({
+        mesh: child,
+        mat,
+        hasMap: Boolean(mat.map),
+        lx: _hlTmpVec.x,
+        ly: _hlTmpVec.y,
+        lz: _hlTmpVec.z,
+      });
+    });
+
+    root.position.set(prevX, prevY, prevZ);
+    root.rotation.set(prevRx, prevRy, prevRz);
+    root.updateMatrixWorld(true);
+
+    root.userData.headlightEntries = entries;
+    return entries;
+  }
+
   function attachTrafficLightRig(mesh: THREE.Group, halfW: number, halfL: number): void {
-    const headlightMats: THREE.MeshBasicMaterial[] = [];
     const strobeR: THREE.MeshBasicMaterial[] = [];
     const strobeB: THREE.MeshBasicMaterial[] = [];
 
+    const hlEntries = ensureHeadlightEntries(mesh);
     mesh.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
       const mat = child.material;
       if (!(mat instanceof THREE.MeshBasicMaterial)) return;
-      if (child.userData?.isHeadlight) {
-        headlightMats.push(mat);
-      } else if (child.userData?.isStrobeR) {
+      if (child.userData?.isStrobeR) {
         strobeR.push(mat);
       } else if (child.userData?.isStrobeB) {
         strobeB.push(mat);
       }
     });
+
+    // Sync initial lens state to current time of day so newly spawned cars match day/night immediately
+    const initLit = Math.max(0, Math.min(1, (currentNightFactor - 0.14) / 0.36)) > 0.08;
+    for (let i = 0; i < hlEntries.length; i++) {
+      const h = hlEntries[i];
+      h.mat.color.setHex(
+        initLit ? (h.hasMap ? 0xffffff : 0xfff6bf) : h.hasMap ? 0x8a95a5 : 0x7c8796
+      );
+    }
 
     const sigLeft: THREE.Mesh[] = [];
     const sigRight: THREE.Mesh[] = [];
@@ -1375,26 +1606,47 @@ export function createBaperRastaEngine(
       });
     });
 
-    mesh.userData.headlightMats = headlightMats;
     mesh.userData.strobeR = strobeR;
     mesh.userData.strobeB = strobeB;
     mesh.userData.sigLeft = sigLeft;
     mesh.userData.sigRight = sigRight;
   }
 
-  function updateTrafficLightEffects(e: TrafficEntity, dt: number): void {
-    const nowSec = performance.now() * 0.001;
+  function updateTrafficLightEffects(
+    e: TrafficEntity,
+    dt: number,
+    nowSec = performance.now() * 0.001
+  ): void {
     if (e.dipperTimer > 0) e.dipperTimer = Math.max(0, e.dipperTimer - dt);
     if (e.hazardTimer > 0 && !e.isBrokenDown && !e.damaged) {
       e.hazardTimer = Math.max(0, e.hazardTimer - dt);
     }
 
-    const hlMats = e.mesh.userData.headlightMats as THREE.MeshBasicMaterial[] | undefined;
-    if (hlMats && hlMats.length > 0) {
+    const hlEntries = e.mesh.userData.headlightEntries as CachedHeadlightEntry[] | undefined;
+    if (hlEntries && hlEntries.length > 0) {
+      const trafficHlFactor = Math.max(0, Math.min(1, (currentNightFactor - 0.14) / 0.36));
+      const hlHealth =
+        typeof e.mesh.userData.headlightHealth === 'number'
+          ? (e.mesh.userData.headlightHealth as number)
+          : 1;
+      const lightsWorking =
+        !e.isBrokenDown && !(e.damaged && e.damageLevel > 0.72) && hlHealth > 0.08;
       const dipFlash = e.dipperTimer > 0 && Math.floor(nowSec * 14) % 2 === 0;
-      const targetHex = dipFlash ? 0xffffff : 0xfef08a;
-      for (const m of hlMats) {
-        if (m.color.getHex() !== targetHex) m.color.setHex(targetHex);
+      const isLit = (lightsWorking && trafficHlFactor > 0.08) || (lightsWorking && dipFlash);
+
+      for (let i = 0; i < hlEntries.length; i++) {
+        const h = hlEntries[i];
+        if (h.mesh.userData.broken) continue;
+        const targetHex = dipFlash
+          ? 0xffffff
+          : isLit
+            ? h.hasMap
+              ? 0xffffff
+              : 0xfff6bf
+            : h.hasMap
+              ? 0x8a95a5
+              : 0x7c8796;
+        if (h.mat.color.getHex() !== targetHex) h.mat.color.setHex(targetHex);
       }
     }
 
@@ -1415,6 +1667,162 @@ export function createBaperRastaEngine(
       const showRight = blinkOn && (hazardActive || e.signalSide === 1);
       for (const p of sigL) p.visible = showLeft;
       for (const p of sigR) p.visible = showRight;
+    }
+  }
+
+  function hideAllNpcHeadlightBeams(): void {
+    for (let i = 0; i < npcHeadlightPool.length; i++) {
+      const slot = npcHeadlightPool[i];
+      slot.poolMesh.visible = false;
+      slot.flareA.visible = false;
+      slot.flareB.visible = false;
+    }
+    playerFlareA.visible = false;
+    playerFlareB.visible = false;
+  }
+
+  function placeHeadlampFlare(
+    sprite: THREE.Sprite,
+    spriteMat: THREE.SpriteMaterial,
+    wx: number,
+    wy: number,
+    wz: number,
+    fX: number,
+    fZ: number,
+    baseScale: number,
+    opacityScale: number
+  ): void {
+    const toCamX = camera.position.x - wx;
+    const toCamY = camera.position.y - wy;
+    const toCamZ = camera.position.z - wz;
+    const dist = Math.hypot(toCamX, toCamY, toCamZ) || 1;
+    const facing = (toCamX * fX + toCamZ * fZ) / dist;
+    if (facing <= 0.06 || opacityScale <= 0.02) {
+      sprite.visible = false;
+      return;
+    }
+    const glare = Math.pow(Math.min(1, facing), 0.72);
+    const distScale = Math.min(1.55, 0.88 + dist * 0.0085);
+    const finalScale = baseScale * distScale;
+    sprite.position.set(wx + fX * 0.1, wy, wz + fZ * 0.1);
+    sprite.scale.set(finalScale, finalScale, 1);
+    spriteMat.opacity = Math.min(0.92, opacityScale * glare);
+    sprite.visible = spriteMat.opacity > 0.02;
+  }
+
+  function updateTrafficHeadlightBeams(nightFactor: number, nowSec: number): void {
+    const trafficHlFactor = Math.max(0, Math.min(1, (nightFactor - 0.14) / 0.36));
+    const camX = camera.position.x;
+    const camZ = camera.position.z;
+
+    let slotIdx = 0;
+    if (trafficHlFactor > 0.02) {
+      for (let i = 0; i < trafficEntities.length && slotIdx < MAX_NPC_BEAMS; i++) {
+        const e = trafficEntities[i];
+        if (e.isBrokenDown || (e.damaged && e.damageLevel > 0.72)) continue;
+        if (Math.abs(e.x - camX) > 75 || Math.abs(e.z - camZ) > 115) continue;
+
+        const hlHealth =
+          typeof e.mesh.userData.headlightHealth === 'number'
+            ? (e.mesh.userData.headlightHealth as number)
+            : 1;
+        if (hlHealth <= 0.08) continue;
+
+        const slot = npcHeadlightPool[slotIdx++];
+        const isSingle = e.type === 'moto' || e.type === 'cng';
+        const isHeavy = e.mass > 3.5;
+        const dipFlash = e.dipperTimer > 0 && Math.floor(nowSec * 14) % 2 === 0;
+        const fX = -Math.sin(e.heading);
+        const fZ = -Math.cos(e.heading);
+        const surfaceY = getSurfaceY(e.x);
+
+        const desiredMap = isSingle ? hlGroundSingleTex : hlGroundDualTex;
+        if (slot.poolMat.map !== desiredMap) {
+          slot.poolMat.map = desiredMap;
+          slot.poolMat.needsUpdate = true;
+        }
+
+        const poolLen = isHeavy ? 22.5 : e.type === 'moto' ? 13.0 : e.type === 'cng' ? 15.0 : 19.0;
+        const poolWidth = isHeavy ? 7.4 : e.type === 'moto' ? 4.1 : e.type === 'cng' ? 4.8 : 6.1;
+        const centerDist = e.halfL + poolLen * 0.5 - 0.3;
+
+        slot.poolMat.opacity = Math.min(
+          0.56,
+          (0.32 + (dipFlash ? 0.18 : 0)) * trafficHlFactor * hlHealth
+        );
+        slot.poolMesh.visible = slot.poolMat.opacity > 0.02;
+        slot.poolMesh.position.set(
+          e.x + fX * centerDist,
+          surfaceY + 0.036,
+          e.z + fZ * centerDist
+        );
+        slot.poolMesh.rotation.set(-Math.PI / 2, e.heading, 0, 'YXZ');
+        slot.poolMesh.scale.set(poolWidth, poolLen, 1);
+
+        const hlEntries = e.mesh.userData.headlightEntries as CachedHeadlightEntry[] | undefined;
+        const flareOpacity = (0.48 + (dipFlash ? 0.34 : 0)) * trafficHlFactor * hlHealth;
+        const flareBaseScale = isHeavy ? 1.15 : isSingle ? 0.78 : 0.92;
+        const cosH = Math.cos(e.heading);
+        const sinH = Math.sin(e.heading);
+
+        let fPlaced = 0;
+        if (hlEntries) {
+          for (let hi = 0; hi < hlEntries.length && fPlaced < 2; hi++) {
+            const h = hlEntries[hi];
+            if (h.mesh.userData.broken) continue;
+            const wx = e.x + h.lx * cosH + h.lz * sinH;
+            const wy = e.y + h.ly;
+            const wz = e.z - h.lx * sinH + h.lz * cosH;
+            const spr = fPlaced === 0 ? slot.flareA : slot.flareB;
+            const sprMat = fPlaced === 0 ? slot.flareAMat : slot.flareBMat;
+            placeHeadlampFlare(spr, sprMat, wx, wy, wz, fX, fZ, flareBaseScale, flareOpacity);
+            fPlaced++;
+          }
+        }
+        if (fPlaced < 1) slot.flareA.visible = false;
+        if (fPlaced < 2) slot.flareB.visible = false;
+      }
+    }
+
+    for (let i = slotIdx; i < npcHeadlightPool.length; i++) {
+      const slot = npcHeadlightPool[i];
+      slot.poolMesh.visible = false;
+      slot.flareA.visible = false;
+      slot.flareB.visible = false;
+    }
+
+    // Also render front-angle headlamp flares on player's active vehicle in 3rd-person view
+    const v = state.activeVehicle;
+    if (v && state.headlightsOn && state.camMode !== 2) {
+      const hlEntries = ensureHeadlightEntries(v.mesh);
+      const hlHealth =
+        typeof v.mesh.userData.headlightHealth === 'number'
+          ? (v.mesh.userData.headlightHealth as number)
+          : 1;
+      const fX = -Math.sin(state.playerHeading);
+      const fZ = -Math.cos(state.playerHeading);
+      const cosH = Math.cos(state.playerHeading);
+      const sinH = Math.sin(state.playerHeading);
+      const vy = v.mesh.position.y;
+      const flareScale = v.isHeavy ? 1.18 : v.kind === 'moto' || v.kind === 'rickshaw' ? 0.78 : 0.94;
+      const flareOpacity = (0.35 + nightFactor * 0.45) * hlHealth;
+      let pPlaced = 0;
+      for (let hi = 0; hi < hlEntries.length && pPlaced < 2; hi++) {
+        const h = hlEntries[hi];
+        if (h.mesh.userData.broken) continue;
+        const wx = state.playerX + h.lx * cosH + h.lz * sinH;
+        const wy = vy + h.ly;
+        const wz = -h.lx * sinH + h.lz * cosH;
+        const spr = pPlaced === 0 ? playerFlareA : playerFlareB;
+        const sprMat = pPlaced === 0 ? playerFlareAMat : playerFlareBMat;
+        placeHeadlampFlare(spr, sprMat, wx, wy, wz, fX, fZ, flareScale, flareOpacity);
+        pPlaced++;
+      }
+      if (pPlaced < 1) playerFlareA.visible = false;
+      if (pPlaced < 2) playerFlareB.visible = false;
+    } else {
+      playerFlareA.visible = false;
+      playerFlareB.visible = false;
     }
   }
 
@@ -1634,6 +2042,7 @@ export function createBaperRastaEngine(
           : 'bus_blue'
         : type;
     attachTrafficLightRig(mesh, halfW, halfL);
+    configureShadowProps(mesh, true, false);
 
     const initHeading = isAlleyEvent
       ? (isWrongLane ? Math.PI : 0) - 0.42
@@ -1740,10 +2149,13 @@ export function createBaperRastaEngine(
   // -------------------------------------------------------------------------
   // SMART TRAFFIC AI: ACCIDENT AVOIDANCE, JAM STOPPING, GAP SQUEEZING & PICKUP
   // -------------------------------------------------------------------------
+  const _obstaclesScratch: ObstacleBox[] = [];
+
   function buildObstacleList(): ObstacleBox[] {
-    const list: ObstacleBox[] = [];
-    for (const te of trafficEntities) {
-      list.push({
+    _obstaclesScratch.length = 0;
+    for (let i = 0; i < trafficEntities.length; i++) {
+      const te = trafficEntities[i];
+      _obstaclesScratch.push({
         x: te.x,
         z: te.z,
         halfW: te.halfW,
@@ -1754,10 +2166,11 @@ export function createBaperRastaEngine(
         ref: te,
       });
     }
-    for (const dv of drivableVehicles) {
+    for (let i = 0; i < drivableVehicles.length; i++) {
+      const dv = drivableVehicles[i];
       if (dv === state.activeVehicle) continue;
       if (Math.abs(dv.x) <= ROAD_HALF_W + 2.5) {
-        list.push({
+        _obstaclesScratch.push({
           x: dv.x,
           z: dv.z,
           halfW: dv.halfW,
@@ -1771,7 +2184,7 @@ export function createBaperRastaEngine(
     }
     const pv = state.activeVehicle;
     if (Math.abs(state.playerX) <= ROAD_HALF_W + 2.5) {
-      list.push({
+      _obstaclesScratch.push({
         x: state.playerX,
         z: 0,
         halfW: pv ? pv.halfW : 0.45,
@@ -1782,7 +2195,7 @@ export function createBaperRastaEngine(
         ref: 'player',
       });
     }
-    return list;
+    return _obstaclesScratch;
   }
 
   function rayVsObbDistance(
@@ -2014,13 +2427,16 @@ export function createBaperRastaEngine(
     relAhead: number;
   }
 
+  const _mergeListScratch: MergeObstacle[] = [];
+
   function buildMergeObstacles(
     e: TrafficEntity,
     dir: number,
     obstacles: ObstacleBox[]
   ): MergeObstacle[] {
-    const list: MergeObstacle[] = [];
-    for (const o of obstacles) {
+    _mergeListScratch.length = 0;
+    for (let i = 0; i < obstacles.length; i++) {
+      const o = obstacles[i];
       if (o.ref === e) continue;
       const oC = Math.cos(o.heading);
       const oS = Math.sin(o.heading);
@@ -2028,10 +2444,10 @@ export function createBaperRastaEngine(
       const oEffL = Math.abs(oS) * o.halfW + Math.abs(oC) * o.halfL;
       const relAhead = (o.z - e.z) * dir;
       if (relAhead > -28 && relAhead < 122) {
-        list.push({ obs: o, oEffW, oEffL, relAhead });
+        _mergeListScratch.push({ obs: o, oEffW, oEffL, relAhead });
       }
     }
-    return list;
+    return _mergeListScratch;
   }
 
   function getMergeLatBuf(e: TrafficEntity): number {
@@ -2196,6 +2612,8 @@ export function createBaperRastaEngine(
     return { safe: true, forwardClear, score };
   }
 
+  const _candidatesScratch: number[] = [];
+
   function findSafestPassLane(
     e: TrafficEntity,
     dir: number,
@@ -2212,7 +2630,8 @@ export function createBaperRastaEngine(
     const mergeList = buildMergeObstacles(e, dir, obstacles);
 
     // Combine a fine 0.28m sweep with exact tangent-edge bypass candidates beside nearby vehicles
-    const candidates: number[] = [];
+    const candidates = _candidatesScratch;
+    candidates.length = 0;
     for (let cx = minCand; cx <= maxCand + 0.01; cx += 0.28) {
       candidates.push(Math.max(minCand, Math.min(maxCand, cx)));
     }
@@ -2222,7 +2641,8 @@ export function createBaperRastaEngine(
       minCand,
       maxCand
     );
-    for (const item of mergeList) {
+    for (let i = 0; i < mergeList.length; i++) {
+      const item = mergeList[i];
       if (item.relAhead > -4 && item.relAhead < 55) {
         const edgeOffset = e.halfW + item.oEffW + latBuf + 0.08;
         const leftEdge = item.obs.x - edgeOffset;
@@ -2263,7 +2683,8 @@ export function createBaperRastaEngine(
     e: TrafficEntity,
     dt: number,
     scrollZ: number,
-    obstacles: ObstacleBox[]
+    obstacles: ObstacleBox[],
+    nowSec: number
   ): void {
     const dir = e.isWrongLane ? 1 : -1; // +1 moves +Z, -1 moves -Z
     const laneSign = e.isWrongLane ? 1 : -1;
@@ -2299,7 +2720,7 @@ export function createBaperRastaEngine(
         spawnExhaustOrDust(e.x, e.y + 0.95, e.z - dir * e.halfL * 0.55, 0x94a3b8, 0.22);
       }
       e.mesh.position.set(e.x, getSurfaceY(e.x), e.z);
-      updateTrafficLightEffects(e, dt);
+      updateTrafficLightEffects(e, dt, nowSec);
       return;
     }
 
@@ -2661,8 +3082,9 @@ export function createBaperRastaEngine(
         ? Math.max(46, Math.abs(e.currentSpeed) * 2.4)
         : Math.max(44, Math.min(68, Math.abs(e.currentSpeed) * 2.2 + 18));
 
-      // Proactive early lane-change evaluation from far back (35-68m away!)
+      // Proactive early lane-change evaluation (restricted within 115m so far-away vehicles avoid full candidate sweeps)
       const wantsOvertake =
+        Math.abs(e.z) < 115 &&
         (obsStoppedOrVerySlow || headOnThreat) &&
         hasSwingRoom &&
         minSafeGap < overtakeHorizon &&
@@ -2985,8 +3407,8 @@ export function createBaperRastaEngine(
       }
     }
 
-    animateVehicleDamagedParts(e.mesh, e.currentSpeed, performance.now() * 0.001);
-    updateTrafficLightEffects(e, dt);
+    animateVehicleDamagedParts(e.mesh, e.currentSpeed, nowSec);
+    updateTrafficLightEffects(e, dt, nowSec);
     if (e.mesh.userData?.doors) {
       const hasBoardingPax = waitingPassengers.some(
         (wp) => wp.state === 'boarding' && wp.targetBus === e
@@ -3744,7 +4166,7 @@ export function createBaperRastaEngine(
     e.signalSide = 0;
     e.isBrokenDown = false;
     e.damaged = false;
-    updateTrafficLightEffects(e, 0);
+    updateTrafficLightEffects(e, 0, performance.now() * 0.001);
 
     let kind: VehicleKind = 'car';
     let soundProfile: EngineSoundProfile = 'car';
@@ -3775,7 +4197,7 @@ export function createBaperRastaEngine(
       brakeForce = 15.0;
       drag = 0.42;
       turnRate = 2.75;
-      steerSpeed = 7.2;
+      steerSpeed = 12.5;
       grip = 10.2;
       pitchFactor = 0.0052;
       rollFactor = 0.0195;
@@ -3798,7 +4220,7 @@ export function createBaperRastaEngine(
       brakeForce = 10.2;
       drag = 0.48;
       turnRate = 2.3;
-      steerSpeed = 5.8;
+      steerSpeed = 10.5;
       grip = 8.8;
       wheelRadius = 0.3;
       camY = 4.4;
@@ -3813,7 +4235,7 @@ export function createBaperRastaEngine(
       brakeForce = e.isVip ? 15.5 : 14.0;
       drag = 0.36;
       turnRate = 1.95;
-      steerSpeed = 5.0;
+      steerSpeed = 10.5;
       grip = 8.6;
       wheelRadius = (e.mesh.userData.wheelRadius as number) || (e.isVip ? 0.35 : 0.33);
       camY = 4.7;
@@ -3828,7 +4250,7 @@ export function createBaperRastaEngine(
       brakeForce = 8.6;
       drag = 0.28;
       turnRate = 1.32;
-      steerSpeed = 3.2;
+      steerSpeed = 7.0;
       grip = 6.0;
       pitchFactor = 0.0036;
       rollFactor = 0.0125;
@@ -3849,7 +4271,7 @@ export function createBaperRastaEngine(
       brakeForce = isDD ? 7.8 : 9.2;
       drag = isDD ? 0.26 : 0.28;
       turnRate = isDD ? 1.15 : 1.38;
-      steerSpeed = isDD ? 2.8 : 3.4;
+      steerSpeed = isDD ? 6.5 : 7.2;
       grip = isDD ? 5.4 : 6.2;
       pitchFactor = isDD ? 0.0042 : 0.0034;
       rollFactor = isDD ? 0.0165 : 0.0115;
@@ -3869,7 +4291,7 @@ export function createBaperRastaEngine(
       brakeForce = 8.0;
       drag = 0.27;
       turnRate = 1.25;
-      steerSpeed = 3.0;
+      steerSpeed = 6.8;
       grip = 5.8;
       pitchFactor = 0.0038;
       rollFactor = 0.0135;
@@ -3987,47 +4409,286 @@ export function createBaperRastaEngine(
     return null;
   }
 
-  function getTimeInfo(t: number): {
-    phase: TimeOfDayPhase;
-    label: string;
-    nightFactor: number;
-    duskFactor: number;
-  } {
-    if (t < 0.42) {
-      return { phase: 'day', label: 'দুপুর', nightFactor: 0, duskFactor: 0 };
-    }
-    if (t < 0.56) {
-      const u = (t - 0.42) / 0.14;
-      return {
-        phase: 'dusk',
-        label: 'গোধূলি',
-        nightFactor: u,
-        duskFactor: Math.sin(u * Math.PI),
-      };
-    }
-    if (t < 0.86) {
-      return { phase: 'night', label: 'রাত', nightFactor: 1, duskFactor: 0 };
-    }
-    const u = (t - 0.86) / 0.14;
-    return {
-      phase: 'dawn',
-      label: 'ভোর',
-      nightFactor: 1 - u,
-      duskFactor: Math.sin(u * Math.PI) * 0.7,
-    };
+  const WEATHER_PROFILES: Record<
+    'sunny' | 'partly_cloudy' | 'overcast' | 'heatwave',
+    SkyWeatherInputs
+  > = {
+    sunny: {
+      cloudThreshold: 0.56,
+      cloudOpacity: 0.6,
+      overcastMix: 0,
+      heatMix: 0,
+      windSpeedX: 0.012,
+      windSpeedZ: 0.0045,
+    },
+    partly_cloudy: {
+      cloudThreshold: 0.42,
+      cloudOpacity: 0.92,
+      overcastMix: 0.08,
+      heatMix: 0,
+      windSpeedX: 0.028,
+      windSpeedZ: 0.011,
+    },
+    overcast: {
+      cloudThreshold: 0.27,
+      cloudOpacity: 0.96,
+      overcastMix: 0.92,
+      heatMix: 0,
+      windSpeedX: 0.018,
+      windSpeedZ: 0.007,
+    },
+    heatwave: {
+      cloudThreshold: 0.68,
+      cloudOpacity: 0.28,
+      overcastMix: 0,
+      heatMix: 1.0,
+      windSpeedX: 0.007,
+      windSpeedZ: 0.0025,
+    },
+  };
+
+  const liveWeatherInputs: SkyWeatherInputs = { ...WEATHER_PROFILES.partly_cloudy };
+
+  function pickDailyForecast(): 'mixed' | 'sunny_day' | 'cloudy_day' | 'heat_day' {
+    const r = Math.random();
+    if (r < 0.34) return 'mixed';
+    if (r < 0.58) return 'cloudy_day';
+    if (r < 0.82) return 'heat_day';
+    return 'sunny_day';
   }
 
+  function pickNextWeatherForTime(
+    t: number,
+    forecast: 'mixed' | 'sunny_day' | 'cloudy_day' | 'heat_day'
+  ): WeatherState {
+    const hours = (((t % 1) + 1) % 1) * 24;
+    const isNight = hours < 5.5 || hours >= 19.0;
+    const isMidday = hours >= 10.5 && hours <= 15.5;
+
+    if (isNight) {
+      if (forecast === 'cloudy_day') return Math.random() < 0.8 ? 'overcast' : 'partly_cloudy';
+      return Math.random() < 0.45 ? 'partly_cloudy' : 'sunny';
+    }
+    if (forecast === 'cloudy_day') {
+      return Math.random() < 0.82 ? 'overcast' : 'partly_cloudy';
+    }
+    if (forecast === 'heat_day') {
+      if (isMidday) return Math.random() < 0.78 ? 'heatwave' : 'sunny';
+      return Math.random() < 0.72 ? 'sunny' : 'partly_cloudy';
+    }
+    if (forecast === 'sunny_day') {
+      if (isMidday && Math.random() < 0.25) return 'heatwave';
+      return Math.random() < 0.7 ? 'sunny' : 'partly_cloudy';
+    }
+    // 'mixed' day: sun peeking through passing clouds, occasional midday heat or brief overcast
+    const r = Math.random();
+    if (isMidday && r < 0.22) return 'heatwave';
+    if (r < 0.56) return 'partly_cloudy';
+    if (r < 0.84) return 'sunny';
+    return 'overcast';
+  }
+
+  function snapWeatherInputs(w: WeatherState): void {
+    const key =
+      w === 'overcast' || w === 'heatwave' || w === 'sunny' || w === 'partly_cloudy'
+        ? w
+        : 'sunny';
+    const target = WEATHER_PROFILES[key];
+    liveWeatherInputs.cloudThreshold = target.cloudThreshold;
+    liveWeatherInputs.cloudOpacity = target.cloudOpacity;
+    liveWeatherInputs.overcastMix = target.overcastMix;
+    liveWeatherInputs.heatMix = target.heatMix;
+    liveWeatherInputs.windSpeedX = target.windSpeedX;
+    liveWeatherInputs.windSpeedZ = target.windSpeedZ;
+  }
+
+  function updateIntelligentWeather(dt: number, showToastOnShift = true): void {
+    if (state.weatherToastCooldown > 0) {
+      state.weatherToastCooldown = Math.max(0, state.weatherToastCooldown - dt);
+    }
+
+    // Detect midnight day rollover and choose that day's overall weather character
+    if (state.dayTime < state.lastDayTime - 0.5) {
+      state.dayCount += 1;
+      state.dailyForecast = pickDailyForecast();
+      const nextW = pickNextWeatherForTime(state.dayTime, state.dailyForecast);
+      state.weather = nextW;
+      state.weatherTimer = 24 + Math.random() * 18;
+    }
+    state.lastDayTime = state.dayTime;
+
+    const hours = (((state.dayTime % 1) + 1) % 1) * 24;
+    if ((hours < 5.5 || hours >= 19.0) && state.weather === 'heatwave') {
+      state.weather = 'sunny';
+    }
+
+    state.weatherTimer -= dt;
+    if (state.weatherTimer <= 0) {
+      const prevWeather = state.weather;
+      const nextWeather = pickNextWeatherForTime(state.dayTime, state.dailyForecast);
+      state.weather = nextWeather;
+      state.weatherTimer = nextWeather === 'overcast' ? 28 + Math.random() * 20 : 20 + Math.random() * 18;
+
+      if (showToastOnShift && nextWeather !== prevWeather && state.weatherToastCooldown <= 0) {
+        if (nextWeather === 'heatwave') {
+          callbacks.onToast('🔆 সূর্য প্রখর তাপ দিচ্ছে — তীব্র রোদ!', '#fbbf24');
+          state.weatherToastCooldown = 20;
+        } else if (nextWeather === 'overcast') {
+          callbacks.onToast('☁️ আকাশ মেঘে ঢেকে গেছে — মেঘলা দিন', '#cbd5e1');
+          state.weatherToastCooldown = 20;
+        } else if (prevWeather === 'overcast' && (nextWeather === 'sunny' || nextWeather === 'partly_cloudy')) {
+          callbacks.onToast('⛅ মেঘ সরে রোদ উঠছে!', '#fde047');
+          state.weatherToastCooldown = 20;
+        }
+      }
+    }
+
+    const key =
+      state.weather === 'overcast' ||
+      state.weather === 'heatwave' ||
+      state.weather === 'sunny' ||
+      state.weather === 'partly_cloudy'
+        ? state.weather
+        : 'sunny';
+    const target = WEATHER_PROFILES[key];
+    const blend = Math.min(1, dt * 0.22);
+    liveWeatherInputs.cloudThreshold += (target.cloudThreshold - liveWeatherInputs.cloudThreshold) * blend;
+    liveWeatherInputs.cloudOpacity += (target.cloudOpacity - liveWeatherInputs.cloudOpacity) * blend;
+    liveWeatherInputs.overcastMix += (target.overcastMix - liveWeatherInputs.overcastMix) * blend;
+    liveWeatherInputs.heatMix += (target.heatMix - liveWeatherInputs.heatMix) * blend;
+    liveWeatherInputs.windSpeedX += (target.windSpeedX - liveWeatherInputs.windSpeedX) * blend;
+    liveWeatherInputs.windSpeedZ += (target.windSpeedZ - liveWeatherInputs.windSpeedZ) * blend;
+  }
+
+  function getTimeInfo(t: number) {
+    return getTimePhaseInfo(t);
+  }
+
+  function applySkyAndLighting(nowSec: number, dt = 0.016): number {
+    const loadActive = state.loadSheddingTimer > 0;
+    const inNightNow = state.dayTime >= 0.77 || state.dayTime < 0.23;
+    if (inNightNow && !state.wasInNight) {
+      state.nightCount += 1;
+    }
+    state.wasInNight = inNightNow;
+
+    const cycleIdx = state.nightCount < 0 ? 0 : ((state.nightCount % 3) + 3) % 3;
+    // Cycle across nights: 0 = bright gibbous moon, 1 = crescent moon, 2 = dark moonless night
+    const moonVisibility = cycleIdx === 2 ? 0 : cycleIdx === 1 ? 0.92 : 1.0;
+    const moonPhaseBias = cycleIdx === 1 ? -0.18 : 0.72;
+    const skyOut = skySystem.update(
+      state.dayTime,
+      nowSec,
+      dt,
+      loadActive,
+      moonVisibility,
+      moonPhaseBias,
+      liveWeatherInputs
+    );
+    currentNightFactor = skyOut.nightFactor;
+    state.sunOcclusion = skyOut.sunOcclusion;
+
+    (scene.background as THREE.Color).copy(skyOut.fogColor);
+    if (scene.fog instanceof THREE.FogExp2) {
+      scene.fog.color.copy(skyOut.fogColor);
+      scene.fog.density = skyOut.fogDensity;
+    }
+
+    dirLight.target.position.set(state.playerX * 0.4, 0, -18);
+    dirLight.target.updateMatrixWorld();
+    dirLight.position.copy(skyOut.dirPos).add(dirLight.target.position);
+    dirLight.color.copy(skyOut.dirColor);
+    dirLight.intensity = skyOut.dirIntensity;
+    dirLight.castShadow = !isSoftwareGl && skyOut.sunShadowActive;
+
+    hemiLight.color.copy(skyOut.hemiSky);
+    hemiLight.groundColor.copy(skyOut.hemiGround);
+    hemiLight.intensity = skyOut.hemiIntensity;
+
+    scene.environmentIntensity = skyOut.envIntensity;
+    renderer.toneMappingExposure = skyOut.exposure;
+
+    if (streetLampMats.length > 0) {
+      const lampHex = loadActive
+        ? 0x1e293b
+        : skyOut.nightFactor > 0.25
+          ? 0xfef08a
+          : 0xcbd5e1;
+      if (lampHex !== lastLampHex) {
+        lastLampHex = lampHex;
+        for (let i = 0; i < streetLampMats.length; i++) {
+          streetLampMats[i].color.setHex(lampHex);
+        }
+      }
+    }
+
+    updateNightAtmosphere(skyOut.nightFactor, loadActive, nowSec);
+
+    // Position 2 pooled real PointLights at the closest active streetlamps near player
+    const streetActive = !loadActive && skyOut.nightFactor > 0.22;
+    if (streetActive && streetPoles.length > 0) {
+      let bestIdxA = -1;
+      let bestDistA = 1e9;
+      let bestIdxB = -1;
+      let bestDistB = 1e9;
+      for (let i = 0; i < streetPoles.length; i++) {
+        const p = streetPoles[i];
+        if (!p.visible) continue;
+        const dz = Math.abs(p.position.z);
+        if (dz < bestDistA) {
+          bestDistB = bestDistA;
+          bestIdxB = bestIdxA;
+          bestDistA = dz;
+          bestIdxA = i;
+        } else if (dz < bestDistB) {
+          bestDistB = dz;
+          bestIdxB = i;
+        }
+      }
+      const lampIntensity = skyOut.nightFactor * 16.5;
+      if (bestIdxA >= 0) {
+        const pA = streetPoles[bestIdxA];
+        const sideA = (pA.userData.side as number) || 1;
+        streetPointLightA.position.set(pA.position.x - sideA * 1.4, 5.55, pA.position.z);
+        streetPointLightA.intensity = lampIntensity;
+      } else {
+        streetPointLightA.intensity = 0;
+      }
+      if (bestIdxB >= 0) {
+        const pB = streetPoles[bestIdxB];
+        const sideB = (pB.userData.side as number) || -1;
+        streetPointLightB.position.set(pB.position.x - sideB * 1.4, 5.55, pB.position.z);
+        streetPointLightB.intensity = lampIntensity;
+      } else {
+        streetPointLightB.intensity = 0;
+      }
+    } else {
+      streetPointLightA.intensity = 0;
+      streetPointLightB.intensity = 0;
+    }
+
+    return skyOut.nightFactor;
+  }
+
+  applySkyAndLighting(performance.now() * 0.001, 0);
+
   function getWeatherLabel(w: WeatherState): string {
-    if (w === 'rain') return 'হালকা বৃষ্টি';
-    if (w === 'storm') return 'বৃষ্টির ঝাপটা';
-    return 'পরিষ্কার';
+    const isNight = currentNightFactor > 0.65;
+    if (w === 'overcast') return 'মেঘলা';
+    if (w === 'heatwave') return isNight ? 'পরিষ্কার' : 'তীব্র রোদ';
+    if (w === 'partly_cloudy') {
+      if (isNight) return 'হালকা মেঘ';
+      return state.sunOcclusion > 0.56 ? 'মেঘের আড়াল' : 'মেঘ-রোদ';
+    }
+    return isNight ? 'পরিষ্কার' : 'রোদেলা';
   }
 
   function getVisibilityPct(): number {
     const { nightFactor } = getTimeInfo(state.dayTime);
-    const loadPenalty = state.loadSheddingTimer > 0 ? 14 : 0;
+    const loadPenalty = state.loadSheddingTimer > 0 ? 12 : 0;
+    const overcastPenalty = liveWeatherInputs.overcastMix * 7;
     return Math.round(
-      Math.max(24, Math.min(100, 100 - nightFactor * 24 - state.rainIntensity * 48 - loadPenalty))
+      Math.max(55, Math.min(100, 100 - nightFactor * 22 - loadPenalty - overcastPenalty))
     );
   }
 
@@ -4075,6 +4736,7 @@ export function createBaperRastaEngine(
       gameOverReason: state.gameOverReason,
       timePhase: timeInfo.phase,
       timeLabel: timeInfo.label,
+      clockTime: formatClockTime(state.dayTime),
       weather: state.weather,
       weatherLabel: getWeatherLabel(state.weather),
       visibilityPct: getVisibilityPct(),
@@ -4084,13 +4746,12 @@ export function createBaperRastaEngine(
       autoDriverEnabled: state.autoDriverEnabled,
       doorOpen,
       hasDoor,
-      gear: state.gear,
-      rpm: state.rpm,
       camAdjusted:
         Math.abs(state.orbitYaw) > 0.08 ||
         Math.abs(state.orbitPitch) > 0.08 ||
         Math.abs(state.camZoom - 1) > 0.08 ||
         Math.abs(state.fpZoom - 1) > 0.08,
+      headlightsOn: state.headlightsOn,
     });
   }
 
@@ -4126,6 +4787,7 @@ export function createBaperRastaEngine(
     });
     state.hadPrevSkidPos = false;
     state.slipIntensity = 0;
+    hideAllNpcHeadlightBeams();
   }
 
   function triggerGameOver(reason: 'bus' | 'battery' | 'crowd'): void {
@@ -4166,14 +4828,12 @@ export function createBaperRastaEngine(
     state.activeSeatIndex = 0;
     state.autoDriverEnabled = false;
     state.doorManualOpen = false;
+    syncVehicleHeadlightLenses(v, state.headlightsOn);
     state.playerX = v.x;
     state.playerHeading = v.heading;
     state.speed = 0;
     state.velX = 0;
     state.velZ = 0;
-    state.gear = 0;
-    state.gearShiftTimer = 0;
-    state.rpm = 0;
     state.smoothGas = 0;
     state.smoothBrake = 0;
     state.wasHeavyBraking = false;
@@ -4232,6 +4892,12 @@ export function createBaperRastaEngine(
   }
 
   function finishExitVehicle(v: DrivableVehicle, fromDoorSequence: boolean, laidDownSide = 0): void {
+    syncVehicleHeadlightLenses(v, false);
+    state.headlightsOn = false;
+    playerHeadlightSpot.intensity = 0;
+    headlightBeam.visible = false;
+    activeVehicleBeam.visible = false;
+    activeRoadLightPool.visible = false;
     v.mesh.visible = true;
     v.x = state.playerX;
     v.z = 0;
@@ -4269,9 +4935,6 @@ export function createBaperRastaEngine(
     state.speed = 0;
     state.velX = 0;
     state.velZ = 0;
-    state.gear = 0;
-    state.gearShiftTimer = 0;
-    state.rpm = 0;
     state.smoothGas = 0;
     state.smoothBrake = 0;
     state.wasHeavyBraking = false;
@@ -4417,9 +5080,6 @@ export function createBaperRastaEngine(
     state.steerAngle = 0;
     state.velX = 0;
     state.velZ = 0;
-    state.gear = 0;
-    state.gearShiftTimer = 0;
-    state.rpm = 0;
     state.smoothGas = 0;
     state.smoothBrake = 0;
     state.wasHeavyBraking = false;
@@ -4449,9 +5109,15 @@ export function createBaperRastaEngine(
     state.roadEventTimer = 11.0;
     state.bombCooldown = 0;
     state.loadSheddingTimer = 0;
-    state.dayTime = 0.14;
-    state.weather = 'clear';
-    state.weatherTimer = 18;
+    state.dayTime = 0.47;
+    state.lastDayTime = 0.47;
+    state.dayCount = 1;
+    state.dailyForecast = 'mixed';
+    state.weather = 'partly_cloudy';
+    state.weatherTimer = 22;
+    state.sunOcclusion = 0;
+    state.weatherToastCooldown = 0;
+    snapWeatherInputs('partly_cloudy');
     state.rainIntensity = 0;
     state.lightningFlash = 0;
     state.lightningTimer = 4.5;
@@ -4459,6 +5125,9 @@ export function createBaperRastaEngine(
     state.activeSeatIndex = 0;
     state.autoDriverEnabled = false;
     state.doorManualOpen = false;
+    state.headlightsOn = false;
+    state.nightCount = -1;
+    state.wasInNight = false;
     state.boardingAnim = null;
     state.analog.steer = 0;
     state.analog.gas = 0;
@@ -4468,11 +5137,20 @@ export function createBaperRastaEngine(
     state.analog.footY = 0;
     state.analog.footSprint = false;
     rainLines.visible = false;
+    playerHeadlightSpot.intensity = 0;
+    headlightBeam.visible = false;
     activeVehicleBeam.visible = false;
+    activeRoadLightPool.visible = false;
+    if (roadMeshMat) roadMeshMat.color.setHex(0xffffff);
+    AudioFX.updateRain(0, false);
+    applySkyAndLighting(performance.now() * 0.001, 0);
 
     if (justCampusGroup) justCampusGroup.position.z = -34;
     syncCampusOverlapVisibility();
     createDrivableVehicles();
+    if (state.activeVehicle) {
+      syncVehicleHeadlightLenses(state.activeVehicle, false);
+    }
 
     // Seed initial waiting passengers along the roadside
     spawnWaitingPassenger(-38);
@@ -4557,29 +5235,82 @@ export function createBaperRastaEngine(
   }
 
   function cycleTimeWeather(): void {
-    // Advance cleanly through time & weather states for immediate player inspection or dynamic variety
-    const presets: Array<{ dayTime: number; weather: WeatherState; toast: string; color: string }> = [
-      { dayTime: 0.14, weather: 'clear', toast: '☀️ দুপুর — পরিষ্কার আবহাওয়া', color: '#fde047' },
-      { dayTime: 0.48, weather: 'rain', toast: '🌆🌧️ গোধূলিতে হালকা বৃষ্টি নামছে!', color: '#93c5fd' },
-      { dayTime: 0.68, weather: 'storm', toast: '🌙⛈️ রাতের প্রবল বৃষ্টির ঝাপটা — দৃশ্যমানতা কম!', color: '#7dd3fc' },
-      { dayTime: 0.92, weather: 'clear', toast: '🌅 ভোরের কুয়াশা ও পরিষ্কার আকাশ', color: '#6effbe' },
+    // Cycle smoothly through Noon, Sunset/Dusk, Starry Night & Morning on the 24h clock
+    const presets: Array<{ dayTime: number; toast: string; color: string }> = [
+      { dayTime: 0.51, toast: '☀️ দুপুর — সূর্যের রোদ ও খোলা আকাশ', color: '#fde047' },
+      { dayTime: 0.742, toast: '🌆 সন্ধ্যা — গোধূলি ও সূর্যাস্তের আকাশ', color: '#fb923c' },
+      { dayTime: 0.89, toast: '🌙 রাত — তারাভরা আকাশ ও চাঁদের আলো', color: '#93c5fd' },
+      { dayTime: 0.265, toast: '🌅 সকাল — ভোরের মিষ্টি রোদ ও হালকা কুয়াশা', color: '#6effbe' },
     ];
     const currentPhase = getTimeInfo(state.dayTime).phase;
     let nextIdx = 0;
-    if (currentPhase === 'day' && state.weather === 'clear') nextIdx = 1;
-    else if (currentPhase === 'dusk' || (currentPhase === 'day' && state.weather !== 'clear')) nextIdx = 2;
+    if (currentPhase === 'day') nextIdx = 1;
+    else if (currentPhase === 'dusk') nextIdx = 2;
     else if (currentPhase === 'night') nextIdx = 3;
     else nextIdx = 0;
 
     const p = presets[nextIdx];
     state.dayTime = p.dayTime;
-    state.weather = p.weather;
-    state.weatherTimer = 18;
-    if (p.weather === 'storm') {
-      state.lightningFlash = 0.85;
-      AudioFX.playThunder();
+    state.lastDayTime = p.dayTime;
+    // Wrapping from Night to Morning advances to a new day with fresh weather personality
+    if (nextIdx === 3) {
+      state.dayCount += 1;
+      state.dailyForecast = pickDailyForecast();
+      state.weather = pickNextWeatherForTime(p.dayTime, state.dailyForecast);
+    } else if (nextIdx === 2 && state.weather === 'heatwave') {
+      state.weather = 'partly_cloudy';
     }
-    callbacks.onToast(p.toast, p.color);
+    state.weatherTimer = 22 + Math.random() * 16;
+    snapWeatherInputs(state.weather);
+    state.rainIntensity = 0;
+    state.lightningFlash = 0;
+    rainLines.visible = false;
+    AudioFX.updateRain(0, false);
+    const nowSec = performance.now() * 0.001;
+    applySkyAndLighting(nowSec, 0);
+    for (let i = 0; i < trafficEntities.length; i++) {
+      updateTrafficLightEffects(trafficEntities[i], 0, nowSec);
+    }
+    const nightCycleIdx = state.nightCount < 0 ? 0 : ((state.nightCount % 3) + 3) % 3;
+    const weatherSuffix = ` · ${getWeatherLabel(state.weather)}`;
+    const toastMsg =
+      (nextIdx === 2 && nightCycleIdx === 2
+        ? '🌙 রাত — তারাভরা নিঝুম রাতের আকাশ'
+        : p.toast) + weatherSuffix;
+    callbacks.onToast(toastMsg, p.color);
+    emitHud(true);
+  }
+
+  function syncVehicleHeadlightLenses(v: DrivableVehicle | null, on: boolean): void {
+    if (!v) return;
+    v.mesh.traverse((child) => {
+      if (!(child instanceof THREE.Mesh) || !child.userData?.isHeadlight) return;
+      if (child.userData.broken) return;
+      const mat = child.material as THREE.MeshBasicMaterial;
+      if (!mat?.color) return;
+      if (typeof child.userData.origLightHex !== 'number') {
+        child.userData.origLightHex = mat.color.getHex();
+      }
+      if (on) {
+        mat.color.setHex(mat.map ? 0xffffff : 0xfff6bf);
+      } else {
+        mat.color.setHex(0x64748b);
+      }
+    });
+  }
+
+  function toggleHeadlights(): void {
+    if (state.mode !== 'PLAYING') return;
+    if (!state.activeVehicle) {
+      callbacks.onToast('💡 গাড়িতে উঠে হেডলাইট অন করুন!', '#e2c275');
+      return;
+    }
+    state.headlightsOn = !state.headlightsOn;
+    syncVehicleHeadlightLenses(state.activeVehicle, state.headlightsOn);
+    callbacks.onToast(
+      state.headlightsOn ? '💡 হেডলাইট অন করা হয়েছে' : 'হেডলাইট অফ করা হয়েছে',
+      state.headlightsOn ? '#fef08a' : '#94a3b8'
+    );
     emitHud(true);
   }
 
@@ -4927,100 +5658,19 @@ export function createBaperRastaEngine(
       const canRun = !v.usesBattery || state.battery > 0;
       const prevForwardVel = forwardVel;
 
-      // Realistic multi-speed gearbox:
-      // - Upshifts progressively with a distinct clutch shift delay
-      // - Off-gas coasting keeps the current gear & settles smoothly onto that gear's minimum speed
-      // - Downshifts occur when braking (or emergency stall after a heavy crash)
-      const numGears = v.kind === 'rickshaw' ? 3 : v.kind === 'cng' ? 4 : 5;
-      const upFracs =
-        numGears === 3
-          ? [0, 0.34, 0.68, 1.4]
-          : numGears === 4
-            ? [0, 0.24, 0.48, 0.74, 1.4]
-            : [0, 0.19, 0.37, 0.57, 0.78, 1.4];
-      const gearMinFracs =
-        numGears === 3
-          ? [0, 0.14, 0.34, 0.6]
-          : numGears === 4
-            ? [0, 0.1, 0.24, 0.44, 0.64]
-            : [0, 0.08, 0.18, 0.32, 0.5, 0.68];
-      const downFracs =
-        numGears === 3
-          ? [0, 0, 0.26, 0.56]
-          : numGears === 4
-            ? [0, 0, 0.18, 0.4, 0.64]
-            : [0, 0, 0.14, 0.3, 0.48, 0.68];
-      const gearTorqueTable =
-        numGears === 3
-          ? [0, 1.15, 0.9, 0.7]
-          : numGears === 4
-            ? [0, 1.18, 0.94, 0.74, 0.58]
-            : [0, 1.2, 0.96, 0.76, 0.6, 0.46];
-
-      // Progressive pedal smoothing so gas & brakes never snap instantaneously
+      // Crisp, responsive pedal input smoothing (no gear or clutch delay)
       const gasPressed = gasAmount > 0.06 || boostActive;
       const targetGas = boostActive ? Math.max(gasAmount, 1) : gasAmount;
-      const gasRamp = targetGas > state.smoothGas ? (v.isHeavy ? 2.2 : 3.4) : 10.0;
-      state.smoothGas += (targetGas - state.smoothGas) * Math.min(1, gasRamp * dt);
+      const gasLerp = 1 - Math.exp(-(targetGas > state.smoothGas ? 22 : 28) * dt);
+      state.smoothGas += (targetGas - state.smoothGas) * gasLerp;
 
-      const brakeRamp = brakeAmount > state.smoothBrake ? (v.isHeavy ? 3.0 : 5.2) : 9.0;
-      state.smoothBrake += (brakeAmount - state.smoothBrake) * Math.min(1, brakeRamp * dt);
+      const brakeLerp = 1 - Math.exp(-(brakeAmount > state.smoothBrake ? 24 : 28) * dt);
+      state.smoothBrake += (brakeAmount - state.smoothBrake) * brakeLerp;
 
       const effGas = state.smoothGas;
       const effBrake = state.smoothBrake;
       const isBraking = brakeAmount > 0.08 || effBrake > 0.08;
 
-      if (state.gearShiftTimer > 0) {
-        state.gearShiftTimer = Math.max(0, state.gearShiftTimer - dt);
-      }
-
-      const fwdRatio = Math.max(0, forwardVel) / Math.max(1, maxNormalSpeed);
-      let targetRpm = 0.14;
-
-      if (forwardVel < -0.35) {
-        state.gear = -1;
-        state.gearShiftTimer = 0;
-        targetRpm = Math.min(0.95, 0.24 + (Math.abs(forwardVel) / Math.max(1, Math.abs(maxReverseSpeed))) * 0.68);
-      } else if (Math.abs(forwardVel) < 0.28 && !gasPressed && !boostActive) {
-        state.gear = 0;
-        targetRpm = 0.14;
-      } else {
-        if (state.gear <= 0) state.gear = 1;
-        if (state.gear > numGears) state.gear = numGears;
-
-        if (
-          state.gear < numGears &&
-          state.gearShiftTimer <= 0 &&
-          fwdRatio >= upFracs[state.gear] &&
-          (gasPressed && effGas > 0.12)
-        ) {
-          state.gear++;
-          state.gearShiftTimer = v.isHeavy ? 0.56 : 0.3;
-          AudioFX.playGearShift(v.isHeavy);
-        } else if (isBraking) {
-          while (state.gear > 1 && fwdRatio < downFracs[state.gear]) {
-            state.gear--;
-          }
-        } else {
-          // Off-gas or cruising: stay locked in current gear unless a severe impact stalls speed way below gear floor
-          while (state.gear > 1 && fwdRatio < (gearMinFracs[state.gear] ?? 0) * 0.5) {
-            state.gear--;
-          }
-        }
-
-        const gFloor = gearMinFracs[state.gear] ?? 0;
-        const gCeil = Math.min(1.18, upFracs[state.gear] ?? 1.0);
-        const span = Math.max(0.14, gCeil - gFloor);
-        const bandFrac = Math.max(0, Math.min(1, (fwdRatio - gFloor) / span));
-        targetRpm = state.gearShiftTimer > 0 ? 0.32 : 0.22 + bandFrac * 0.74;
-      }
-
-      state.rpm += (targetRpm - state.rpm) * Math.min(1, 9.0 * dt);
-
-      const gearIndex = Math.max(1, Math.min(numGears, state.gear || 1));
-      const gearTorque = gearTorqueTable[gearIndex] ?? 0.8;
-      const gearMinSpeed = state.gear >= 1 && canRun ? maxNormalSpeed * (gearMinFracs[gearIndex] ?? 0) : 0;
-      const shiftClutchMult = state.gearShiftTimer > 0 ? 0.05 : 1.0;
       const wetBrakeMult = 1 - state.rainIntensity * 0.18;
       const ONE_KMH_PER_SEC = 1 / 3.6; // Real-world inertia coast: ~1 km/h slower per second
 
@@ -5041,13 +5691,12 @@ export function createBaperRastaEngine(
         }
         if (boostActive && (!v.usesBattery || state.battery > 4)) {
           const boostTop = maxNormalSpeed * 1.24;
-          const speedRatio = Math.max(0.16, 1 - Math.abs(forwardVel) / (boostTop * 1.06));
-          const boostTorque = Math.max(0.68, gearTorque * 1.24);
-          const launchSmooth = v.isHeavy ? 0.68 + 0.32 * Math.min(1, Math.max(0, forwardVel) / 3.5) : 1.0;
+          const speedRatio = Math.max(0.18, 1 - Math.abs(forwardVel) / (boostTop * 1.06));
+          const launchSmooth = v.isHeavy ? 0.76 + 0.24 * Math.min(1, Math.max(0, forwardVel) / 3.2) : 1.0;
           if (forwardVel < boostTop) {
             forwardVel = Math.min(
               boostTop,
-              forwardVel + v.accel * effGas * boostTorque * shiftClutchMult * launchSmooth * (0.58 + 0.42 * speedRatio) * dt
+              forwardVel + v.accel * effGas * 1.25 * launchSmooth * (0.58 + 0.42 * speedRatio) * dt
             );
           }
           if (v.usesBattery) state.battery = Math.max(0, state.battery - 1.85 * dt);
@@ -5056,25 +5705,23 @@ export function createBaperRastaEngine(
             forwardVel = Math.min(0, forwardVel + v.brakeForce * effGas * dt);
           } else {
             const targetTop = maxNormalSpeed * (0.28 + 0.72 * effGas);
-            const speedRatio = Math.max(0.14, 1 - Math.abs(forwardVel) / maxNormalSpeed);
-            const launchSmooth = v.isHeavy ? 0.68 + 0.32 * Math.min(1, Math.max(0, forwardVel) / 3.5) : 0.85 + 0.15 * Math.min(1, Math.max(0, forwardVel) / 2.2);
+            const speedRatio = Math.max(0.16, 1 - Math.abs(forwardVel) / maxNormalSpeed);
+            const launchSmooth = v.isHeavy
+              ? 0.76 + 0.24 * Math.min(1, Math.max(0, forwardVel) / 3.2)
+              : 0.88 + 0.12 * Math.min(1, Math.max(0, forwardVel) / 2.0);
             if (forwardVel < targetTop) {
               forwardVel = Math.min(
                 targetTop,
-                forwardVel + v.accel * effGas * gearTorque * shiftClutchMult * launchSmooth * (0.58 + 0.42 * speedRatio) * dt
+                forwardVel + v.accel * effGas * launchSmooth * (0.58 + 0.42 * speedRatio) * dt
               );
-            } else if (forwardVel > gearMinSpeed) {
-              // Never snap speed down on partial throttle; preserve inertia and coast at 1 km/h per second
-              forwardVel = Math.max(gearMinSpeed, forwardVel - ONE_KMH_PER_SEC * dt);
+            } else if (forwardVel > 0) {
+              // Preserve inertia when easing off gas: coast down gently by 1 km/h per second
+              forwardVel = Math.max(0, forwardVel - ONE_KMH_PER_SEC * dt);
             }
           }
         } else {
-          // Pure inertia coasting when accelerator is released: drops smoothly by 1 km/h per second down to current gear minimum
-          if (forwardVel > gearMinSpeed) {
-            forwardVel = Math.max(gearMinSpeed, forwardVel - ONE_KMH_PER_SEC * dt);
-          } else if (forwardVel > 0 && forwardVel < gearMinSpeed && state.gear >= 1 && canRun) {
-            forwardVel = Math.min(gearMinSpeed, forwardVel + v.accel * 0.25 * dt);
-          } else if (forwardVel > 0 && !canRun) {
+          // Pure inertia coasting when accelerator is released: drops smoothly by 1 km/h per second down to 0
+          if (forwardVel > 0) {
             forwardVel = Math.max(0, forwardVel - ONE_KMH_PER_SEC * dt);
           } else if (forwardVel < 0) {
             forwardVel = Math.min(0, forwardVel + ONE_KMH_PER_SEC * 1.8 * dt);
@@ -5084,13 +5731,13 @@ export function createBaperRastaEngine(
 
       longAccel = (forwardVel - prevForwardVel) / Math.max(0.005, dt);
 
-      const steerSpeed = v.steerSpeed || 5.0;
+      const steerSpeed = v.steerSpeed || 7.5;
       if (steerInput !== 0) {
         const sameDir = steerInput * state.steerAngle >= 0;
-        const turnRateScale = sameDir ? 0.85 : 1.45;
-        state.steerAngle += (steerInput - state.steerAngle) * Math.min(1, steerSpeed * turnRateScale * dt);
+        const turnRateScale = sameDir ? 1.15 : 1.75;
+        state.steerAngle += (steerInput - state.steerAngle) * (1 - Math.exp(-steerSpeed * turnRateScale * dt));
       } else {
-        state.steerAngle += (0 - state.steerAngle) * Math.min(1, steerSpeed * 1.5 * dt);
+        state.steerAngle += (0 - state.steerAngle) * (1 - Math.exp(-steerSpeed * 1.65 * dt));
       }
 
       const absSteer = Math.abs(state.steerAngle);
@@ -5203,7 +5850,7 @@ export function createBaperRastaEngine(
         state.exhaustTimer = 0.14;
       }
 
-      AudioFX.updateEngine(speedMag, v, true, state.rpm, effGas);
+      AudioFX.updateEngine(speedMag, v, true, undefined, effGas);
     }
 
     const absSpeed = Math.abs(state.speed);
@@ -5553,20 +6200,22 @@ export function createBaperRastaEngine(
     if (brickFootpathTex) brickFootpathTex.offset.y += scrollZ * (5 / 420);
     if (brickFootpathTexR) brickFootpathTexR.offset.y += scrollZ * (5 / 420);
 
-    streetPoles.forEach((p) => {
+    for (let i = 0; i < streetPoles.length; i++) {
+      const p = streetPoles[i];
       p.position.z += scrollZ;
       if (p.position.z > 28) p.position.z -= 240;
       else if (p.position.z < -212) p.position.z += 240;
-    });
+    }
 
     // Walk footpath pedestrians gently along the sidewalk
-    footpathWalkers.forEach((w, idx) => {
+    for (let idx = 0; idx < footpathWalkers.length; idx++) {
+      const w = footpathWalkers[idx];
       const wDir = (w.userData.walkDir as number) || 1;
       const wSpd = (w.userData.walkSpeed as number) || 1.3;
       w.position.z += scrollZ + wDir * wSpd * dt;
       const limbs = w.userData.limbs as AvatarLimbs | undefined;
       if (limbs) {
-        const sw = Math.sin(performance.now() * 0.006 + idx) * 0.45;
+        const sw = Math.sin(nowSec * 6 + idx) * 0.45;
         limbs.leftLeg.rotation.x = sw;
         limbs.rightLeg.rotation.x = -sw;
         limbs.leftArm.rotation.x = -sw * 0.7;
@@ -5574,29 +6223,32 @@ export function createBaperRastaEngine(
       }
       if (w.position.z > 28) w.position.z -= 216;
       else if (w.position.z < -188) w.position.z += 216;
-    });
+    }
 
-    roadsideBuildings.forEach((b) => {
+    for (let i = 0; i < roadsideBuildings.length; i++) {
+      const b = roadsideBuildings[i];
       b.position.z += scrollZ;
       if (b.position.z > 30) b.position.z -= 238;
       else if (b.position.z < -208) b.position.z += 238;
-    });
-    roadsideTrees.forEach((t) => {
+    }
+    for (let i = 0; i < roadsideTrees.length; i++) {
+      const t = roadsideTrees[i];
       t.position.z += scrollZ;
       if (t.position.z > 30) t.position.z -= 240;
       else if (t.position.z < -210) t.position.z += 240;
-    });
+    }
     if (justCampusGroup) {
       justCampusGroup.position.z += scrollZ;
     }
     syncCampusOverlapVisibility();
-    drivableVehicles.forEach((dv) => {
+    for (let i = 0; i < drivableVehicles.length; i++) {
+      const dv = drivableVehicles[i];
       if (dv !== v) {
         dv.z += scrollZ;
         dv.mesh.position.z = dv.z;
         animateVehicleDamagedParts(dv.mesh, 0, nowSec);
       }
-    });
+    }
 
     if (state.comboTimer > 0) {
       state.comboTimer -= dt;
@@ -5607,219 +6259,102 @@ export function createBaperRastaEngine(
     if (state.damageToastCooldown > 0) state.damageToastCooldown -= dt;
 
     // -----------------------------------------------------------------------
-    // DYNAMIC DAY-NIGHT CYCLE & RAIN SQUALL WEATHER (VISIBILITY + GRIP)
+    // DYNAMIC 8-MIN 24H CLOCK, INTELLIGENT WEATHER & SUN-CLOUD OCCLUSION
     // -----------------------------------------------------------------------
-    state.dayTime = (state.dayTime + dt / 88) % 1;
-    const timeInfo = getTimeInfo(state.dayTime);
-
-    state.weatherTimer -= dt;
-    if (state.weatherTimer <= 0) {
-      if (state.weather === 'clear') {
-        state.weather = Math.random() < 0.45 ? 'storm' : 'rain';
-        state.weatherTimer = 13 + Math.random() * 6;
-        callbacks.onToast(
-          state.weather === 'storm'
-            ? '⛈️ যশোরে প্রবল বৃষ্টির ঝাপটা শুরু! দৃশ্যমানতা কমে গেছে!'
-            : '🌧️ ঝিরিঝিরি বৃষ্টি নামছে — রাস্তা পিচ্ছিল!',
-          '#7dd3fc'
-        );
-      } else if (state.weather === 'rain') {
-        if (Math.random() < 0.5) {
-          state.weather = 'storm';
-          state.weatherTimer = 11 + Math.random() * 5;
-          callbacks.onToast('⛈️ বৃষ্টির ঝাপটা আরও বাড়ছে! হেডলাইট জ্বলছে!', '#38bdf8');
-        } else {
-          state.weather = 'clear';
-          state.weatherTimer = 18 + Math.random() * 8;
-          callbacks.onToast('☀️ বৃষ্টি থেমে আকাশ পরিষ্কার হচ্ছে', '#fde047');
-        }
-      } else {
-        state.weather = Math.random() < 0.55 ? 'rain' : 'clear';
-        state.weatherTimer = 14 + Math.random() * 7;
-        if (state.weather === 'clear') {
-          callbacks.onToast('☀️ ঝড় থেমে আকাশ পরিষ্কার হচ্ছে', '#fde047');
-        }
-      }
-    }
-
-    const targetRain = state.weather === 'storm' ? 1.0 : state.weather === 'rain' ? 0.55 : 0.0;
-    if (state.rainIntensity < targetRain) {
-      state.rainIntensity = Math.min(targetRain, state.rainIntensity + 0.35 * dt);
-    } else if (state.rainIntensity > targetRain) {
-      state.rainIntensity = Math.max(targetRain, state.rainIntensity - 0.3 * dt);
-    }
-
-    // Wind gust & lightning during heavy rain squalls
-    state.windGust = -2.2 - state.rainIntensity * (3.6 + Math.sin(nowSec * 1.4) * 2.4);
-    if (state.weather === 'storm' && state.rainIntensity > 0.7) {
-      state.lightningTimer -= dt;
-      if (state.lightningTimer <= 0) {
-        state.lightningFlash = 1.0;
-        state.lightningTimer = 4.5 + Math.random() * 6.5;
-        AudioFX.playThunder();
-      }
-    }
-    if (state.lightningFlash > 0) {
-      state.lightningFlash = Math.max(0, state.lightningFlash - dt * 5.0);
-    }
-
-    // Sky & fog color blend (day -> dusk -> night -> dawn + storm + load-shedding)
-    const { nightFactor, duskFactor } = timeInfo;
-    if (timeInfo.phase === 'day') {
-      _skyMix.copy(_skyDay);
-    } else if (timeInfo.phase === 'dusk') {
-      _skyMix.copy(_skyDay).lerp(_skyNight, nightFactor).lerp(_skyDusk, duskFactor * 0.75);
-    } else if (timeInfo.phase === 'night') {
-      _skyMix.copy(_skyNight);
-    } else {
-      _skyMix.copy(_skyNight).lerp(_skyDay, 1 - nightFactor).lerp(_skyDawn, duskFactor * 0.7);
-    }
-
-    if (state.rainIntensity > 0.01) {
-      _stormTint.copy(_skyStormDay).lerp(_skyStormNight, nightFactor);
-      _skyMix.lerp(_stormTint, state.rainIntensity * 0.78);
-    }
+    state.dayTime = (state.dayTime + dt / 480) % 1;
+    updateIntelligentWeather(dt, true);
+    state.rainIntensity = 0;
+    state.lightningFlash = 0;
+    state.windGust = -1.2;
+    rainLines.visible = false;
+    AudioFX.updateRain(0, false);
 
     if (state.loadSheddingTimer > 0) {
-      state.loadSheddingTimer -= dt;
-      _skyMix.lerp(_skyNight, 0.72);
+      state.loadSheddingTimer = Math.max(0, state.loadSheddingTimer - dt);
     }
 
-    if (state.lightningFlash > 0.01) {
-      _skyMix.lerp(_hemiSkyDay, state.lightningFlash * 0.45);
-    }
+    const nightFactor = applySkyAndLighting(nowSec, dt);
 
-    (scene.background as THREE.Color).copy(_skyMix);
-    if (scene.fog instanceof THREE.FogExp2) {
-      scene.fog.color.copy(_skyMix);
-      scene.fog.density =
-        0.0082 +
-        nightFactor * 0.0062 +
-        state.rainIntensity * 0.0175 +
-        (state.loadSheddingTimer > 0 ? 0.0048 : 0);
-    }
-
-    // Sun/Moon directional & hemisphere lighting
-    const sunAngle = state.dayTime * Math.PI * 2;
-    dirLight.position.set(Math.cos(sunAngle) * 32, 16 + Math.abs(Math.sin(sunAngle)) * 28, 18);
-    _sunMix.copy(_sunDay).lerp(_sunNight, nightFactor).lerp(_sunDusk, duskFactor * 0.85);
-    dirLight.color.copy(_sunMix);
-
-    _hemiSkyMix.copy(_hemiSkyDay).lerp(_hemiSkyNight, nightFactor);
-    _hemiGroundMix.copy(_hemiGroundDay).lerp(_hemiGroundNight, nightFactor);
-    hemiLight.color.copy(_hemiSkyMix);
-    hemiLight.groundColor.copy(_hemiGroundMix);
-
-    const loadDim = state.loadSheddingTimer > 0 ? 0.42 : 1.0;
-    const rainDim = 1 - state.rainIntensity * 0.38;
-    const flashBoost = state.lightningFlash * 0.95;
-    hemiLight.intensity = (0.72 - nightFactor * 0.44) * rainDim * loadDim + flashBoost * 0.45;
-    dirLight.intensity = (0.92 - nightFactor * 0.62) * rainDim * loadDim + flashBoost;
-
-    // Streetlamps turn warm amber at night/dusk/storm, blackout during load-shedding
-    if (streetLampMats.length > 0) {
-      const lampHex =
-        state.loadSheddingTimer > 0
-          ? 0x1e293b
-          : nightFactor > 0.35 || state.rainIntensity > 0.45
-            ? 0xfef08a
-            : 0xcbd5e1;
-      if (lampHex !== lastLampHex) {
-        lastLampHex = lampHex;
-        for (let i = 0; i < streetLampMats.length; i++) {
-          streetLampMats[i].color.setHex(lampHex);
-        }
-      }
-    }
-
-    // Wet asphalt darkening & tire spray during rain
-    if (roadMeshMat) {
-      _roadTintMix.copy(_roadDryTint).lerp(_roadWetTint, state.rainIntensity * 0.68);
-      roadMeshMat.color.copy(_roadTintMix);
-    }
-    if (state.rainIntensity > 0.35 && v && absSpeed > 7.5) {
-      state.rainSplashTimer -= dt;
-      if (state.rainSplashTimer <= 0) {
-        const bFwdX = -Math.sin(state.playerHeading);
-        const bFwdZ = -Math.cos(state.playerHeading);
-        spawnExhaustOrDust(
-          state.playerX - bFwdX * v.halfL,
-          targetY + 0.16,
-          -bFwdZ * v.halfL,
-          0xdbeafe,
-          0.18 + state.rainIntensity * 0.14
-        );
-        state.rainSplashTimer = 0.13;
-      }
-    }
-
-    // Headlight cones for Rickshaw AND any hijacked vehicle — dimmed/flickered/off when headlights break!
-    const baseBeamOpacity = Math.min(
-      0.4,
-      0.06 + nightFactor * 0.26 + state.rainIntensity * 0.16 + (state.loadSheddingTimer > 0 ? 0.22 : 0)
-    );
-    const effectiveBeamOpacity = baseBeamOpacity * activeHeadlightFactor;
-    (headlightBeam.material as THREE.MeshBasicMaterial).opacity = effectiveBeamOpacity;
-    if (v && v.kind === 'rickshaw') {
-      headlightBeam.visible = activeHeadlightFactor > 0.05;
-    }
-    const useUniversalBeam = v && (v.kind !== 'rickshaw' || state.camMode === 2) && activeHeadlightFactor > 0.05;
-    if (useUniversalBeam && v) {
+    // Manual Headlight Illumination (only active when player turns headlights ON!)
+    // Projects downward onto the road ahead via real SpotLight + road-hugging light pool + short downward flare
+    const lightsActive = state.headlightsOn && Boolean(v) && activeHeadlightFactor > 0.05;
+    if (lightsActive && v) {
       const fX = -Math.sin(state.playerHeading);
       const fZ = -Math.cos(state.playerHeading);
-      const beamDist = v.halfL + 5.8;
-      const beamMat = activeVehicleBeam.material as THREE.MeshBasicMaterial;
-      beamMat.opacity = effectiveBeamOpacity;
-      activeVehicleBeam.visible = true;
-      activeVehicleBeam.position.set(
-        state.playerX + fX * beamDist,
-        v.isHeavy ? 1.15 : 0.85,
-        fZ * beamDist
-      );
-      activeVehicleBeam.rotation.set(-Math.PI / 2, state.playerHeading, 0, 'YXZ');
-      activeVehicleBeam.scale.set(v.isHeavy ? 1.25 : 0.9, 1, 1);
-    } else {
-      activeVehicleBeam.visible = false;
-    }
+      const darkBoost = nightFactor * 0.78 + (state.loadSheddingTimer > 0 ? 0.25 : 0);
+      const poolOpacity = Math.min(0.86, (0.18 + darkBoost * 0.72) * activeHeadlightFactor);
+      const airBeamOpacity = Math.min(0.20, (0.04 + darkBoost * 0.16) * activeHeadlightFactor);
 
-    // Update 3D Rain Squall Streaks
-    if (state.rainIntensity > 0.03) {
-      rainLines.visible = true;
-      rainMat.opacity = Math.min(0.62, state.rainIntensity * 0.62);
-      const fallMult = 0.72 + state.rainIntensity * 0.55;
-      const halfW = RAIN_BOX_W * 0.5;
-      const halfD = RAIN_BOX_D * 0.5;
-
-      for (let i = 0; i < RAIN_COUNT; i++) {
-        const drop = rainDrops[i];
-        drop.x += state.windGust * dt;
-        drop.y -= drop.speed * fallMult * dt;
-        drop.z += scrollZ + (state.rainIntensity > 0.75 ? 2.5 * dt : 0);
-
-        if (drop.y < 0) {
-          drop.y += RAIN_BOX_H;
-          drop.x = state.playerX + (Math.random() - 0.5) * RAIN_BOX_W;
-          drop.z = (Math.random() - 0.5) * RAIN_BOX_D - 14;
-        }
-        if (drop.x < state.playerX - halfW) drop.x += RAIN_BOX_W;
-        else if (drop.x > state.playerX + halfW) drop.x -= RAIN_BOX_W;
-        if (drop.z > halfD - 14) drop.z -= RAIN_BOX_D;
-        else if (drop.z < -halfD - 14) drop.z += RAIN_BOX_D;
-
-        const idx = i * 6;
-        rainPositions[idx] = drop.x;
-        rainPositions[idx + 1] = drop.y;
-        rainPositions[idx + 2] = drop.z;
-        rainPositions[idx + 3] = drop.x - state.windGust * 0.038 * drop.len;
-        rainPositions[idx + 4] = drop.y + drop.len;
-        rainPositions[idx + 5] = drop.z - 0.08 * drop.len;
+      const isSingleLamp = v.kind === 'rickshaw' || v.kind === 'moto' || v.kind === 'cng';
+      const poolMat = activeRoadLightPool.material as THREE.MeshBasicMaterial;
+      const desiredMap = isSingleLamp ? hlGroundSingleTex : hlGroundDualTex;
+      if (poolMat.map !== desiredMap) {
+        poolMat.map = desiredMap;
+        poolMat.needsUpdate = true;
       }
-      (rainGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    } else {
-      rainLines.visible = false;
-    }
+      poolMat.opacity = poolOpacity;
 
-    AudioFX.updateRain(state.rainIntensity, true);
+      const poolLen = v.isHeavy ? 28.0 : isSingleLamp ? 18.5 : 23.0;
+      const poolWidth = v.isHeavy ? 8.8 : isSingleLamp ? 5.6 : 7.2;
+      const poolCenterDist = v.halfL + poolLen * 0.5 - 0.35;
+      const surfaceY = getSurfaceY(state.playerX);
+
+      activeRoadLightPool.visible = true;
+      activeRoadLightPool.position.set(
+        state.playerX + fX * poolCenterDist,
+        surfaceY + 0.045,
+        fZ * poolCenterDist
+      );
+      activeRoadLightPool.rotation.set(-Math.PI / 2, state.playerHeading, 0, 'YXZ');
+      activeRoadLightPool.scale.set(poolWidth, poolLen, 1);
+
+      // Aim real SpotLight from vehicle headlamps downward onto the road 15.5m ahead
+      const spotHeight = v.isHeavy ? 1.18 : 0.94;
+      const lampDist = Math.max(0.4, v.halfL - 0.12);
+      playerHeadlightSpot.position.set(
+        state.playerX + fX * lampDist,
+        surfaceY + spotHeight,
+        fZ * lampDist
+      );
+      playerHeadlightSpot.target.position.set(
+        state.playerX + fX * (v.halfL + 15.5),
+        surfaceY,
+        fZ * (v.halfL + 15.5)
+      );
+      playerHeadlightSpot.target.updateMatrixWorld();
+      playerHeadlightSpot.intensity =
+        (v.isHeavy ? 42 : isSingleLamp ? 26 : 34) *
+        (0.32 + darkBoost * 0.85) *
+        activeHeadlightFactor;
+
+      // Short downward-angled lamp-to-asphalt cone connecting headlamp to road beam
+      if (v.kind === 'rickshaw' && state.camMode !== 2) {
+        (headlightBeam.material as THREE.MeshBasicMaterial).opacity = airBeamOpacity * 0.95;
+        headlightBeam.visible = airBeamOpacity > 0.01;
+        activeVehicleBeam.visible = false;
+      } else {
+        headlightBeam.visible = false;
+        const beamDist = v.halfL + 1.55;
+        const beamMat = activeVehicleBeam.material as THREE.MeshBasicMaterial;
+        beamMat.opacity = airBeamOpacity;
+        activeVehicleBeam.visible = airBeamOpacity > 0.01;
+        activeVehicleBeam.position.set(
+          state.playerX + fX * beamDist,
+          surfaceY + (v.isHeavy ? 0.66 : 0.54),
+          fZ * beamDist
+        );
+        activeVehicleBeam.rotation.set(Math.PI / 2 - 0.32, state.playerHeading, 0, 'YXZ');
+        activeVehicleBeam.scale.set(v.isHeavy ? 1.15 : 0.85, 1.0, v.isHeavy ? 1.0 : 0.78);
+      }
+    } else {
+      playerHeadlightSpot.intensity = 0;
+      headlightBeam.visible = false;
+      (headlightBeam.material as THREE.MeshBasicMaterial).opacity = 0;
+      activeVehicleBeam.visible = false;
+      (activeVehicleBeam.material as THREE.MeshBasicMaterial).opacity = 0;
+      activeRoadLightPool.visible = false;
+      (activeRoadLightPool.material as THREE.MeshBasicMaterial).opacity = 0;
+    }
 
     // Spawn Traffic, Dynamic Road Events, Special Pads & Roadside Waiting Passengers
     state.trafficSpawnTimer -= dt;
@@ -5856,7 +6391,7 @@ export function createBaperRastaEngine(
         // Wave arm gently to flag down buses
         const limbs = wp.mesh.userData.limbs as AvatarLimbs | undefined;
         if (limbs) {
-          limbs.rightArm.rotation.x = 2.35 + Math.sin(performance.now() * 0.008 + i) * 0.28;
+          limbs.rightArm.rotation.x = 2.35 + Math.sin(nowSec * 8 + i) * 0.28;
         }
 
         // Player driving ANY bus can also pick up waiting passengers by slowing down near them!
@@ -6047,7 +6582,7 @@ export function createBaperRastaEngine(
         e.mesh.rotation.y = e.heading;
         e.mesh.rotation.z = e.tiltZ;
         e.hazardTimer = 1;
-        updateTrafficLightEffects(e, dt);
+        updateTrafficLightEffects(e, dt, nowSec);
 
         // Animate dangling parts & rolling bent/wobbling wheels even after wrecking
         const eSpd = Math.hypot(e.vx, e.vz);
@@ -6078,7 +6613,7 @@ export function createBaperRastaEngine(
         }
       } else {
         // Smart Human-Like AI driving with 6-state machine, personalities & natural weaving
-        updateTrafficAI(e, dt, scrollZ, obstacles);
+        updateTrafficAI(e, dt, scrollZ, obstacles, nowSec);
       }
     }
 
@@ -6984,6 +7519,7 @@ export function createBaperRastaEngine(
     if (k === 't') cycleTimeWeather();
     if (k === 'p') togglePause();
     if (k === 'o') toggleVehicleDoor();
+    if (k === 'l') toggleHeadlights();
     if (k === 'b') state.lookBackHeld = true;
     if (k === '=' || k === '+') applyZoomStep(state.camMode === 2 ? 1.12 : 0.88);
     if (k === '-' || k === '_') applyZoomStep(state.camMode === 2 ? 0.89 : 1.14);
@@ -7058,6 +7594,8 @@ export function createBaperRastaEngine(
     }
 
     updateCamera(dt);
+    updateTrafficHeadlightBeams(currentNightFactor, now * 0.001);
+    skySystem.syncToCamera(camera.position, now * 0.001);
     renderer.render(scene, camera);
 
     if (isSoftwareGl) {
@@ -7069,6 +7607,7 @@ export function createBaperRastaEngine(
 
   emitHud(true);
   if (isSoftwareGl) {
+    skySystem.syncToCamera(camera.position, performance.now() * 0.001);
     renderer.render(scene, camera);
     afterDraw(tick);
   } else {
@@ -7092,6 +7631,7 @@ export function createBaperRastaEngine(
     setActiveSeat,
     toggleAutoDriver,
     toggleVehicleDoor,
+    toggleHeadlights,
     dispose() {
       disposed = true;
       cancelAnimationFrame(frameId);
@@ -7116,6 +7656,7 @@ export function createBaperRastaEngine(
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
 
       cockpitManager.dispose();
+      skySystem.dispose();
       rainGeo.dispose();
       rainMat.dispose();
       sharedSmokeGeo.dispose();
@@ -7129,6 +7670,19 @@ export function createBaperRastaEngine(
       skidPool.forEach((s) => s.mat.dispose());
       activeVehicleBeam.geometry.dispose();
       (activeVehicleBeam.material as THREE.Material).dispose();
+      activeRoadLightPool.geometry.dispose();
+      (activeRoadLightPool.material as THREE.Material).dispose();
+      npcPoolGeo.dispose();
+      npcHeadlightPool.forEach((slot) => {
+        slot.poolMat.dispose();
+        slot.flareAMat.dispose();
+        slot.flareBMat.dispose();
+      });
+      playerFlareAMat.dispose();
+      playerFlareBMat.dispose();
+      playerHeadlightSpot.dispose();
+      streetPointLightA.dispose();
+      streetPointLightB.dispose();
       envTarget.dispose();
       renderer.dispose();
       if (canvas.parentNode === mountEl) {

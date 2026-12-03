@@ -365,7 +365,7 @@ export function resetVehicleDamage(mesh: THREE.Group | null, headlightBeam?: THR
   mesh.userData._cockpitDmgParts = null;
 
   if (headlightBeam) {
-    headlightBeam.visible = true;
+    headlightBeam.visible = false;
   }
 }
 
@@ -1500,14 +1500,23 @@ export function computeVehicleHandlingEffects(
 
   let handlePull = 0;
   if (kind === 'rickshaw' || kind === 'moto') {
-    mesh.traverse((ch) => {
-      const dp = ch.userData?.damagePart;
-      if (dp === 'rickshaw_handle' || dp === 'moto_handle') {
-        if (Math.abs(ch.rotation.y) > 0.04) {
-          handlePull = ch.rotation.y * 0.52;
+    let handleMesh = mesh.userData._handleMesh as THREE.Object3D | null | undefined;
+    if (handleMesh === undefined) {
+      let found: THREE.Object3D | null = null;
+      mesh.traverse((ch) => {
+        if (!found) {
+          const dp = ch.userData?.damagePart;
+          if (dp === 'rickshaw_handle' || dp === 'moto_handle') {
+            found = ch;
+          }
         }
-      }
-    });
+      });
+      handleMesh = found;
+      mesh.userData._handleMesh = handleMesh;
+    }
+    if (handleMesh && Math.abs(handleMesh.rotation.y) > 0.04) {
+      handlePull = handleMesh.rotation.y * 0.52;
+    }
   }
 
   const zones = mesh.userData?.dmgState as VehicleDamageZones | null | undefined;

@@ -288,21 +288,6 @@ class SoundEngine {
     }
   }
 
-  public playGearShift(isHeavy: boolean): void {
-    if (!this.enabled || !this.ready || !this.buzz) return;
-    try {
-      this.buzz.triggerAttackRelease(isHeavy ? 'D1' : 'A1', isHeavy ? '32n' : '64n');
-      if (isHeavy && this.airBrakeSynth && this.airBrakeFilter) {
-        // Subtle pneumatic clutch/gear-shift puff on heavy buses
-        this.airBrakeFilter.frequency.rampTo(1850, 0.02);
-        this.airBrakeSynth.volume.value = -26;
-        this.airBrakeSynth.triggerAttackRelease('32n');
-      }
-    } catch {
-      // ignore
-    }
-  }
-
   public playCurbThud(): void {
     if (!this.enabled || !this.ready || !this.buzz) return;
     try {

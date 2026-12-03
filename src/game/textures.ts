@@ -28,6 +28,8 @@ function finalizeColorTexture(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 
   return tex;
 }
 
+const staticEnvTexCache: Record<string, THREE.CanvasTexture> = {};
+
 export function createPatchedAsphaltTexture(): THREE.CanvasTexture {
   const W = 1024;
   const H = 1024;
@@ -42,117 +44,218 @@ export function createPatchedAsphaltTexture(): THREE.CanvasTexture {
     return seed / 4294967296;
   };
 
-  // Clean sun-bleached Shadhinota Shorok stone-chip asphalt (uniform dusty warm grey, no blotches)
-  ctx.fillStyle = '#6b6c68';
+  // Sun-bleached Shadhinota Shorok warm grey-taupe chip-seal asphalt (no white lines or center dashes)
+  ctx.fillStyle = '#75726a';
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle natural transverse tone variation
+  // Natural road crown & sandy-dusty outer shoulder fade
   const crownGrad = ctx.createLinearGradient(0, 0, W, 0);
-  crownGrad.addColorStop(0, '#7a766d');
-  crownGrad.addColorStop(0.06, '#6e6f6b');
-  crownGrad.addColorStop(0.5, '#666764');
-  crownGrad.addColorStop(0.94, '#6e6f6b');
-  crownGrad.addColorStop(1, '#7a766d');
+  crownGrad.addColorStop(0, '#8d8576');
+  crownGrad.addColorStop(0.06, '#7a776f');
+  crownGrad.addColorStop(0.28, '#716e66');
+  crownGrad.addColorStop(0.5, '#76736b');
+  crownGrad.addColorStop(0.72, '#716e66');
+  crownGrad.addColorStop(0.94, '#7a776f');
+  crownGrad.addColorStop(1, '#8d8576');
   ctx.fillStyle = crownGrad;
   ctx.fillRect(0, 0, W, H);
 
-  // Very gentle feathered longitudinal wheel-path sheen (no harsh blotches)
+  // Subtle weathered dark bitumen/tar repair patches (seamless vertically)
+  const drawWrappedPatch = (cx: number, cy: number, rx: number, ry: number, rot: number, alpha: number) => {
+    for (const dy of [-H, 0, H]) {
+      const py = cy + dy;
+      if (py + ry < -30 || py - ry > H + 30) continue;
+      ctx.save();
+      ctx.translate(cx, py);
+      ctx.rotate(rot);
+      const pg = ctx.createRadialGradient(0, 0, rx * 0.25, 0, 0, Math.max(rx, ry));
+      pg.addColorStop(0, `rgba(74, 72, 68, ${alpha.toFixed(3)})`);
+      pg.addColorStop(0.65, `rgba(82, 80, 75, ${(alpha * 0.65).toFixed(3)})`);
+      pg.addColorStop(1, 'rgba(82, 80, 75, 0)');
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+  for (let i = 0; i < 24; i++) {
+    drawWrappedPatch(
+      70 + rand() * (W - 140),
+      rand() * H,
+      26 + rand() * 58,
+      46 + rand() * 115,
+      (rand() - 0.5) * 0.35,
+      0.11 + rand() * 0.14
+    );
+  }
+
+  // Gentle longitudinal tire-track wear paths (natural vehicle polish)
   const drawLaneWear = (centerX: number, halfWidth: number, peakAlpha: number) => {
     const g = ctx.createLinearGradient(centerX - halfWidth, 0, centerX + halfWidth, 0);
-    g.addColorStop(0, 'rgba(72, 73, 70, 0)');
-    g.addColorStop(0.5, `rgba(72, 73, 70, ${peakAlpha.toFixed(3)})`);
-    g.addColorStop(1, 'rgba(72, 73, 70, 0)');
+    g.addColorStop(0, 'rgba(66, 65, 61, 0)');
+    g.addColorStop(0.35, `rgba(66, 65, 61, ${(peakAlpha * 0.72).toFixed(3)})`);
+    g.addColorStop(0.5, `rgba(60, 59, 55, ${peakAlpha.toFixed(3)})`);
+    g.addColorStop(0.65, `rgba(66, 65, 61, ${(peakAlpha * 0.72).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(66, 65, 61, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(centerX - halfWidth, 0, halfWidth * 2, H);
   };
-  drawLaneWear(W * 0.27, W * 0.11, 0.11);
-  drawLaneWear(W * 0.73, W * 0.11, 0.11);
+  drawLaneWear(W * 0.24, W * 0.085, 0.14);
+  drawLaneWear(W * 0.39, W * 0.075, 0.11);
+  drawLaneWear(W * 0.61, W * 0.075, 0.11);
+  drawLaneWear(W * 0.76, W * 0.085, 0.14);
 
-  // Fine uniform crushed stone-chip aggregate grain (subtle contrast so it reads as smooth asphalt)
-  for (let i = 0; i < 24000; i++) {
+  // Subtle fine hairline asphalt cracks (sun-aged road weathering, seamless vertically)
+  ctx.lineCap = 'round';
+  for (let cIdx = 0; cIdx < 28; cIdx++) {
+    let x = 64 + rand() * (W - 128);
+    let y = rand() * H;
+    const steps = 6 + Math.floor(rand() * 10);
+    const baseAlpha = 0.16 + rand() * 0.18;
+    ctx.strokeStyle = `rgba(48, 47, 44, ${baseAlpha.toFixed(2)})`;
+    ctx.lineWidth = 0.8 + rand() * 0.9;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let s = 0; s < steps; s++) {
+      x += (rand() - 0.5) * 18;
+      y += 8 + rand() * 16;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    if (y > H) {
+      ctx.beginPath();
+      ctx.moveTo(x, y - H - steps * 12);
+      ctx.lineTo(x, y - H);
+      ctx.stroke();
+    }
+  }
+
+  // Dense multi-scale crushed stone-chip aggregate grain (real chip-seal road texture)
+  for (let i = 0; i < 34000; i++) {
     const px = rand() * W;
     const py = rand() * H;
     const t = rand();
-    if (t < 0.36) {
-      const v = 122 + Math.floor(rand() * 24);
-      ctx.fillStyle = `rgba(${v}, ${v - 1}, ${v - 4}, 0.28)`;
-    } else if (t < 0.7) {
-      const v = 86 + Math.floor(rand() * 18);
-      ctx.fillStyle = `rgba(${v}, ${v}, ${v - 2}, 0.26)`;
+    if (t < 0.32) {
+      // Sun-bleached pale gravel chips
+      const v = 136 + Math.floor(rand() * 28);
+      ctx.fillStyle = `rgba(${v}, ${v - 2}, ${v - 7}, 0.32)`;
+    } else if (t < 0.66) {
+      // Dark crushed stone chips
+      const v = 74 + Math.floor(rand() * 22);
+      ctx.fillStyle = `rgba(${v}, ${v - 1}, ${v - 4}, 0.30)`;
     } else {
-      const v = 104 + Math.floor(rand() * 18);
-      ctx.fillStyle = `rgba(${v}, ${v}, ${v - 3}, 0.22)`;
+      // Warm mid grey-taupe chips
+      const v = 108 + Math.floor(rand() * 22);
+      ctx.fillStyle = `rgba(${v}, ${v - 2}, ${v - 6}, 0.25)`;
     }
-    const sz = rand() < 0.75 ? 1.5 : 2.1;
+    const sz = rand() < 0.68 ? 1.4 : rand() < 0.92 ? 2.1 : 2.8;
     ctx.fillRect(px, py, sz, sz);
   }
 
-  // Soft dusty sandy outer fringe along road shoulders (0..30px & W-30..W)
+  // Weathered, peeling off-white painted side borders & broken center divider dashes
+  const drawPeelingLineSegment = (
+    centerX: number,
+    lineW: number,
+    yStart: number,
+    yEnd: number,
+    baseOpacity: number,
+    phaseSeed: number
+  ) => {
+    const segLen = yEnd - yStart;
+    if (segLen <= 0) return;
+
+    // 1. Faint sun-bleached ghost base of old road paint
+    for (let y = yStart; y < yEnd; y += 3) {
+      const tNorm = (y / H) * Math.PI * 2;
+      const wearWave =
+        0.52 +
+        0.26 * Math.sin(tNorm * 3 + phaseSeed) +
+        0.22 * Math.cos(tNorm * 7 + phaseSeed * 1.7);
+      if (wearWave < 0.14) continue; // completely worn away stretch
+
+      const endFade =
+        y - yStart < 8
+          ? Math.max(0.25, (y - yStart) / 8)
+          : yEnd - y < 8
+            ? Math.max(0.25, (yEnd - y) / 8)
+            : 1;
+      const wJitter = lineW * (0.76 + 0.28 * wearWave);
+      const xOff = Math.sin(tNorm * 5 + phaseSeed) * 1.2;
+      const a = baseOpacity * (0.28 + 0.42 * wearWave) * endFade;
+      ctx.fillStyle = `rgba(222, 218, 206, ${a.toFixed(3)})`;
+      ctx.fillRect(centerX - wJitter * 0.5 + xOff, y, wJitter, 3.2);
+    }
+
+    // 2. Remaining intact & flaking thick paint islands with jagged chipped edges
+    const chipCount = Math.max(8, Math.floor(segLen * 0.42));
+    for (let i = 0; i < chipCount; i++) {
+      const py = yStart + rand() * Math.max(1, segLen - 4);
+      const tNorm = (py / H) * Math.PI * 2;
+      const keepProb =
+        0.48 +
+        0.28 * Math.sin(tNorm * 3 + phaseSeed) +
+        0.2 * Math.cos(tNorm * 11 + phaseSeed * 2.1);
+      if (rand() > keepProb) continue;
+
+      const pw = lineW * (0.32 + rand() * 0.64);
+      const ph = 3 + rand() * 14;
+      const px = centerX + (rand() - 0.5) * (lineW * 0.52) - pw * 0.5;
+      const endFade =
+        py - yStart < 6 || yEnd - (py + ph) < 6 ? 0.62 : 1.0;
+      const tone = 224 + Math.floor(rand() * 20);
+      const pa = baseOpacity * (0.48 + rand() * 0.44) * endFade;
+      ctx.fillStyle = `rgba(${tone}, ${tone - 3}, ${tone - 11}, ${pa.toFixed(3)})`;
+      ctx.fillRect(px, py, pw, ph);
+    }
+
+    // 3. Asphalt stone & tar peel-through voids breaking up the paint surface
+    const peelCount = Math.max(10, Math.floor(segLen * 0.55));
+    for (let i = 0; i < peelCount; i++) {
+      const py = yStart + rand() * segLen;
+      const px = centerX + (rand() - 0.5) * (lineW * 1.08);
+      const rx = 1.2 + rand() * (lineW * 0.34);
+      const ry = 1.6 + rand() * 7.5;
+      const darkTone = 96 + Math.floor(rand() * 26);
+      ctx.fillStyle = `rgba(${darkTone}, ${darkTone - 2}, ${darkTone - 6}, ${(0.45 + rand() * 0.42).toFixed(2)})`;
+      ctx.fillRect(px - rx * 0.5, py - ry * 0.5, rx, ry);
+    }
+  };
+
+  // Both roadside edge borders (continuous along road, heavily peeled & weathered)
+  drawPeelingLineSegment(56, 13.5, 0, H, 0.72, 0.8);
+  drawPeelingLineSegment(W - 56, 13.5, 0, H, 0.72, 3.1);
+
+  // Center broken divider dashes (2 dashes per 17.5m tile, peeled & tire-scuffed)
+  const dashPeriod = H / 2;
+  const dashLen = dashPeriod * 0.5;
+  for (let d = 0; d < 2; d++) {
+    const dStart = d * dashPeriod + dashPeriod * 0.14;
+    drawPeelingLineSegment(W * 0.5, 16, dStart, dStart + dashLen, 0.76, 1.4 + d * 2.3);
+  }
+
+  // Natural organic sandy-dust drift along both asphalt outer shoulders (0..38px & W-38..W)
   const pLeft = rand() * Math.PI * 2;
   const pRight = rand() * Math.PI * 2;
   for (let y = 0; y < H; y += 2) {
     const t = (y / H) * Math.PI * 2;
-    const wL = 18 + Math.sin(t * 2 + pLeft) * 6 + Math.cos(t * 5 + 0.7) * 3 + rand() * 3;
-    const wR = 18 + Math.cos(t * 2 + pRight) * 6 + Math.sin(t * 5 + 1.3) * 3 + rand() * 3;
+    const wL = 20 + Math.sin(t * 2 + pLeft) * 8 + Math.cos(t * 5 + 0.7) * 4 + rand() * 4;
+    const wR = 20 + Math.cos(t * 2 + pRight) * 8 + Math.sin(t * 5 + 1.3) * 4 + rand() * 4;
 
-    const gL = ctx.createLinearGradient(0, y, wL + 16, y);
-    gL.addColorStop(0, '#b5a387');
-    gL.addColorStop(0.55, 'rgba(176, 158, 130, 0.65)');
-    gL.addColorStop(1, 'rgba(107, 108, 104, 0)');
+    const gL = ctx.createLinearGradient(0, y, wL + 22, y);
+    gL.addColorStop(0, '#b7a589');
+    gL.addColorStop(0.45, 'rgba(179, 161, 134, 0.72)');
+    gL.addColorStop(1, 'rgba(117, 114, 106, 0)');
     ctx.fillStyle = gL;
-    ctx.fillRect(0, y, wL + 16, 2.5);
+    ctx.fillRect(0, y, wL + 22, 2.5);
 
-    const gR = ctx.createLinearGradient(W, y, W - wR - 16, y);
-    gR.addColorStop(0, '#b5a387');
-    gR.addColorStop(0.55, 'rgba(176, 158, 130, 0.65)');
-    gR.addColorStop(1, 'rgba(107, 108, 104, 0)');
+    const gR = ctx.createLinearGradient(W, y, W - wR - 22, y);
+    gR.addColorStop(0, '#b7a589');
+    gR.addColorStop(0.45, 'rgba(179, 161, 134, 0.72)');
+    gR.addColorStop(1, 'rgba(117, 114, 106, 0)');
     ctx.fillStyle = gR;
-    ctx.fillRect(W - wR - 16, y, wR + 16, 2.5);
+    ctx.fillRect(W - wR - 22, y, wR + 22, 2.5);
   }
-
-  // Helper to draw weathered, peeling/chipped road paint stripes (রং উঠে উঠে যাওয়া)
-  const drawPeelingLineSegment = (cx: number, yStart: number, yEnd: number, width: number, phase: number) => {
-    const halfW = width * 0.5;
-    for (let y = yStart; y < yEnd; y += 2) {
-      const t = (y / H) * Math.PI * 2;
-      const wearWave =
-        0.52 + 0.28 * Math.sin(t * 3 + phase) + 0.2 * Math.cos(t * 7 + phase * 1.7);
-      // Random longitudinal flaking gaps where paint has chipped off completely
-      if (wearWave < 0.24 || rand() < 0.08) continue;
-
-      const jitterX = (rand() - 0.5) * 1.4;
-      const localW = width * (0.72 + wearWave * 0.28);
-      const alpha = Math.min(0.84, 0.36 + wearWave * 0.48);
-      ctx.fillStyle = `rgba(232, 231, 224, ${alpha.toFixed(2)})`;
-      ctx.fillRect(cx - localW * 0.5 + jitterX, y, localW, 2.2);
-
-      // Tiny asphalt stone speckles peeking through the peeling white paint
-      if (rand() < 0.45) {
-        ctx.fillStyle = 'rgba(104, 105, 101, 0.72)';
-        ctx.fillRect(
-          cx - halfW + rand() * width,
-          y,
-          1.5 + rand() * 3.5,
-          2 + rand() * 2.5
-        );
-      }
-    }
-    // Irregular chipped flakes along the border of the line
-    for (let i = 0; i < Math.floor((yEnd - yStart) * 0.38); i++) {
-      const fy = yStart + rand() * (yEnd - yStart);
-      const fx = cx - halfW + rand() * width;
-      ctx.fillStyle = rand() < 0.5 ? 'rgba(106, 107, 103, 0.78)' : 'rgba(130, 129, 123, 0.55)';
-      ctx.fillRect(fx, fy, 1.5 + rand() * 4.5, 1.5 + rand() * 5.0);
-    }
-  };
-
-  // Both side border lines (peeling worn white edge borders)
-  drawPeelingLineSegment(38, 0, H, 13, 0.4);
-  drawPeelingLineSegment(W - 38, 0, H, 13, 2.1);
-
-  // Center road-divider dashed markings (2 dashes per 17.5m tile, peeling & weathered)
-  drawPeelingLineSegment(W * 0.5, 36, 290, 12, 1.2);
-  drawPeelingLineSegment(W * 0.5, 548, 802, 12, 3.7);
 
   return finalizeColorTexture(c, 1, 24);
 }
@@ -300,6 +403,8 @@ export function createBrickFootpathTexture(variant = 0): THREE.CanvasTexture {
 }
 
 export function createRoadsideGrassVergeTexture(repeatX = 4, repeatY = 1): THREE.CanvasTexture {
+  const key = `grass_verge_${repeatX}_${repeatY}`;
+  if (staticEnvTexCache[key]) return staticEnvTexCache[key];
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 256;
@@ -353,6 +458,7 @@ export function createRoadsideGrassVergeTexture(repeatX = 4, repeatY = 1): THREE
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.repeat.set(repeatX, repeatY);
+  staticEnvTexCache[key] = tex;
   return tex;
 }
 
@@ -1245,6 +1351,8 @@ export function createDarkMarbleTexture(): THREE.CanvasTexture {
 }
 
 export function createTerracottaWallTexture(repX = 2, repY = 3): THREE.CanvasTexture {
+  const key = `terracotta_${repX}_${repY}`;
+  if (staticEnvTexCache[key]) return staticEnvTexCache[key];
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 256;
@@ -1264,7 +1372,9 @@ export function createTerracottaWallTexture(repX = 2, repY = 3): THREE.CanvasTex
       ctx.fillRect(col * bw + ox + 1.5, r * bh + 1.5, bw - 3, bh - 3);
     }
   }
-  return finalizeColorTexture(c, repX, repY);
+  const tex = finalizeColorTexture(c, repX, repY);
+  staticEnvTexCache[key] = tex;
+  return tex;
 }
 
 export function createBrickPlasterTexture(
@@ -3100,6 +3210,9 @@ export function createWallPlaqueTexture(
 }
 
 export function createPolePosterWrapTexture(seed = 0): THREE.CanvasTexture {
+  const bucket = ((seed % 6) + 6) % 6;
+  const key = `pole_poster_${bucket}`;
+  if (staticEnvTexCache[key]) return staticEnvTexCache[key];
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 256;
@@ -3113,8 +3226,8 @@ export function createPolePosterWrapTexture(seed = 0): THREE.CanvasTexture {
   const posterFgs = ['#b91c1c', '#1e3a8a', '#14532d', '#7c2d12', '#111827'];
   for (let i = 0; i < 6; i++) {
     const y = 16 + i * 38;
-    const bg = posterBgs[(i + seed) % posterBgs.length];
-    const fg = posterFgs[(i * 2 + seed) % posterFgs.length];
+    const bg = posterBgs[(i + bucket) % posterBgs.length];
+    const fg = posterFgs[(i * 2 + bucket) % posterFgs.length];
     ctx.fillStyle = bg;
     ctx.fillRect(6, y, 116, 32);
     ctx.strokeStyle = fg;
@@ -3124,7 +3237,9 @@ export function createPolePosterWrapTexture(seed = 0): THREE.CanvasTexture {
     ctx.fillRect(14, y + 7, 100, 6);
     ctx.fillRect(22, y + 18, 84, 5);
   }
-  return finalizeColorTexture(c);
+  const tex = finalizeColorTexture(c);
+  staticEnvTexCache[key] = tex;
+  return tex;
 }
 
 export function createShopFacadeBannerTexture(
@@ -3134,6 +3249,8 @@ export function createShopFacadeBannerTexture(
   fg: string,
   accent: string
 ): THREE.CanvasTexture {
+  const key = `shop_banner_${title}_${subtitle}_${bg}_${fg}_${accent}`;
+  if (staticEnvTexCache[key]) return staticEnvTexCache[key];
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 128;
@@ -3157,10 +3274,14 @@ export function createShopFacadeBannerTexture(
   ctx.font = 'bold 20px "Hind Siliguri", sans-serif';
   ctx.fillText(subtitle, 256, 94);
 
-  return finalizeColorTexture(c);
+  const tex = finalizeColorTexture(c);
+  staticEnvTexCache[key] = tex;
+  return tex;
 }
 
 export function createColorfulCampusFenceTexture(): THREE.CanvasTexture {
+  const key = 'colorful_campus_fence';
+  if (staticEnvTexCache[key]) return staticEnvTexCache[key];
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 128;
@@ -3174,7 +3295,9 @@ export function createColorfulCampusFenceTexture(): THREE.CanvasTexture {
     ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
     ctx.fillRect(i * stripeW, 0, 3, 128);
   }
-  return finalizeColorTexture(c, 5, 1);
+  const tex = finalizeColorTexture(c, 5, 1);
+  staticEnvTexCache[key] = tex;
+  return tex;
 }
 
 export function createCorrugatedTinTexture(
@@ -3183,6 +3306,8 @@ export function createCorrugatedTinTexture(
   repX = 4,
   repY = 2
 ): THREE.CanvasTexture {
+  const key = `tin_${baseHex}_${ribHex}_${repX}_${repY}`;
+  if (staticEnvTexCache[key]) return staticEnvTexCache[key];
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
@@ -3196,10 +3321,14 @@ export function createCorrugatedTinTexture(
     ctx.fillStyle = 'rgba(255,255,255,0.14)';
     ctx.fillRect(x + 3, 0, 2, 128);
   }
-  return finalizeColorTexture(c, repX, repY);
+  const tex = finalizeColorTexture(c, repX, repY);
+  staticEnvTexCache[key] = tex;
+  return tex;
 }
 
 export function createHangingSnacksTexture(): THREE.CanvasTexture {
+  const key = 'hanging_snacks';
+  if (staticEnvTexCache[key]) return staticEnvTexCache[key];
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
@@ -3216,7 +3345,9 @@ export function createHangingSnacksTexture(): THREE.CanvasTexture {
       ctx.fillRect(11 + col * 24, 15 + row * 29, 12, 6);
     }
   }
-  return finalizeColorTexture(c);
+  const tex = finalizeColorTexture(c);
+  staticEnvTexCache[key] = tex;
+  return tex;
 }
 
 export function createFloralWallTileTexture(repX = 3, repY = 4): THREE.CanvasTexture {
@@ -5395,7 +5526,137 @@ export function createBkashNagadSideBannerTexture(): THREE.CanvasTexture {
   return finalizeColorTexture(c);
 }
 
+const cachedHeadlightTex: Record<string, THREE.CanvasTexture> = {};
 
+export function createHeadlightGroundTexture(dual: boolean): THREE.CanvasTexture {
+  const key = dual ? 'hl_ground_dual' : 'hl_ground_single';
+  if (cachedHeadlightTex[key]) return cachedHeadlightTex[key];
 
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 256);
 
+  const drawBeamLobe = (cxStart: number, cxEnd: number, halfWidthEnd: number, peakAlpha: number) => {
+    const steps = 44;
+    for (let i = 0; i < steps; i++) {
+      const t = i / (steps - 1); // 0 = near bumper (y=248), 1 = far ahead (y=12)
+      const y = 248 - t * 236;
+      const cx = cxStart + (cxEnd - cxStart) * t;
+      const rx = 11 + halfWidthEnd * Math.pow(t, 0.85);
+      const ry = 14 + t * 26;
+
+      // Fade smoothly at very near bumper (0..0.1) and far end (0.25..1.0)
+      const nearFade = Math.min(1, t / 0.1);
+      const farFade = Math.pow(Math.max(0, 1 - t), 1.45);
+      const alpha = peakAlpha * nearFade * farFade;
+      if (alpha <= 0.005) continue;
+
+      ctx.save();
+      ctx.translate(cx, y);
+      ctx.scale(1, ry / rx);
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      g.addColorStop(0, `rgba(255, 249, 224, ${alpha.toFixed(3)})`);
+      g.addColorStop(0.45, `rgba(254, 240, 178, ${(alpha * 0.55).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(254, 232, 150, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  if (dual) {
+    drawBeamLobe(84, 62, 66, 0.34);
+    drawBeamLobe(172, 194, 66, 0.34);
+  } else {
+    drawBeamLobe(128, 128, 76, 0.44);
+  }
+
+  // Soft edge vignette so zero hard borders exist anywhere on the quad
+  ctx.globalCompositeOperation = 'destination-in';
+  const mask = ctx.createLinearGradient(0, 256, 0, 0);
+  mask.addColorStop(0, 'rgba(255,255,255,0)');
+  mask.addColorStop(0.06, 'rgba(255,255,255,1)');
+  mask.addColorStop(0.84, 'rgba(255,255,255,0.72)');
+  mask.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = mask;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const sideMask = ctx.createLinearGradient(0, 0, 256, 0);
+  sideMask.addColorStop(0, 'rgba(255,255,255,0)');
+  sideMask.addColorStop(0.12, 'rgba(255,255,255,1)');
+  sideMask.addColorStop(0.88, 'rgba(255,255,255,1)');
+  sideMask.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sideMask;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.globalCompositeOperation = 'source-over';
+
+  const tex = finalizeColorTexture(c);
+  cachedHeadlightTex[key] = tex;
+  return tex;
+}
+
+export function createHeadlightConeTexture(): THREE.CanvasTexture {
+  const key = 'hl_cone_soft';
+  if (cachedHeadlightTex[key]) return cachedHeadlightTex[key];
+
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 128, 128);
+
+  // Cylinder UV: y=0 (v=1) is narrow lamp apex, y=128 (v=0) is far wide end
+  const grad = ctx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0, 'rgba(255, 248, 214, 0)');
+  grad.addColorStop(0.12, 'rgba(255, 248, 214, 0.85)');
+  grad.addColorStop(0.45, 'rgba(254, 240, 178, 0.38)');
+  grad.addColorStop(0.82, 'rgba(254, 232, 148, 0.08)');
+  grad.addColorStop(1, 'rgba(254, 232, 148, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  const tex = finalizeColorTexture(c);
+  cachedHeadlightTex[key] = tex;
+  return tex;
+}
+
+export function createRadialLightPoolTexture(variant: 'street' | 'shop' | 'bulb'): THREE.CanvasTexture {
+  const key = `radial_pool_${variant}`;
+  if (cachedHeadlightTex[key]) return cachedHeadlightTex[key];
+
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 128, 128);
+
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  if (variant === 'bulb') {
+    g.addColorStop(0, 'rgba(255, 250, 224, 0.95)');
+    g.addColorStop(0.28, 'rgba(254, 224, 130, 0.58)');
+    g.addColorStop(0.65, 'rgba(251, 191, 36, 0.16)');
+    g.addColorStop(1, 'rgba(251, 191, 36, 0)');
+  } else if (variant === 'shop') {
+    g.addColorStop(0, 'rgba(255, 236, 179, 0.72)');
+    g.addColorStop(0.42, 'rgba(253, 210, 118, 0.36)');
+    g.addColorStop(0.78, 'rgba(245, 158, 11, 0.1)');
+    g.addColorStop(1, 'rgba(245, 158, 11, 0)');
+  } else {
+    g.addColorStop(0, 'rgba(255, 228, 150, 0.68)');
+    g.addColorStop(0.4, 'rgba(251, 191, 80, 0.32)');
+    g.addColorStop(0.78, 'rgba(217, 140, 35, 0.09)');
+    g.addColorStop(1, 'rgba(217, 140, 35, 0)');
+  }
+
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+
+  const tex = finalizeColorTexture(c);
+  cachedHeadlightTex[key] = tex;
+  return tex;
+}
 
