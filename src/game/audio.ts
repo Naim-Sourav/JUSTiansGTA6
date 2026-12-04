@@ -1,6 +1,8 @@
 import * as Tone from 'tone';
 import type { DrivableVehicle, VehicleKind } from './types';
 
+const BUS_ENGINE_SOUND_URL = './assets/aistudio/bus-engine-looped-88729_5ccb86e6.mp3';
+
 class SoundEngine {
   public enabled = true;
   private ready = false;
@@ -15,7 +17,14 @@ class SoundEngine {
   private chime: Tone.PolySynth | null = null;
   private buzz: Tone.MembraneSynth | null = null;
 
-  // Multi-layered procedural engine synth (supports electric, moto, cng, car, heavy diesel bus/truck)
+  // Real sampled looped bus diesel engine
+  private busPlayer: Tone.Player | null = null;
+  private busFilter: Tone.Filter | null = null;
+  private busGain: Tone.Gain | null = null;
+  private currentBusRate = 0.94;
+  private lastBusActive = false;
+
+  // Multi-layered procedural engine synth (supports electric, moto, cng, car, heavy diesel truck & fallback)
   private engineOsc: Tone.Oscillator | null = null;
   private engineSubOsc: Tone.Oscillator | null = null;
   private engineFilter: Tone.Filter | null = null;
@@ -109,6 +118,21 @@ class SoundEngine {
       this.turboGain = new Tone.Gain(0).toDestination();
       this.turboOsc = new Tone.Oscillator(360, 'sine').connect(this.turboGain).start();
 
+      // Looped real bus diesel engine sample path
+      this.busGain = new Tone.Gain(0).toDestination();
+      this.busFilter = new Tone.Filter(1200, 'lowpass').connect(this.busGain);
+      this.busFilter.Q.value = 0.7;
+      this.busPlayer = new Tone.Player({
+        url: BUS_ENGINE_SOUND_URL,
+        loop: true,
+        autostart: false,
+        fadeIn: 0.04,
+        fadeOut: 0.06,
+        onerror: () => {
+          // Keep procedural diesel synth as seamless fallback if sample fails to load
+        },
+      }).connect(this.busFilter);
+
       this.rainGain = new Tone.Gain(0).toDestination();
       this.rainFilter = new Tone.Filter(1250, 'bandpass').connect(this.rainGain);
       this.rainFilter.Q.value = 0.7;
@@ -118,6 +142,10 @@ class SoundEngine {
     } catch {
       // Audio initialization may be blocked before user gesture
     }
+  }
+
+  private isBusVehicle(kind: VehicleKind): boolean {
+    return kind === 'bus_local' || kind === 'bus_blue' || kind === 'bus_dd';
   }
 
   public updateEngine(
@@ -146,11 +174,13 @@ class SoundEngine {
       if (!this.enabled || !active || !vehicle) {
         if (!this.lastEngineActive) return;
         this.lastEngineActive = false;
+        this.lastBusActive = false;
         this.lastEngineRampAt = nowMs;
         this.engineGain.gain.rampTo(0, 0.14);
         this.engineSubGain.gain.rampTo(0, 0.14);
         this.dieselChugGain.gain.rampTo(0, 0.12);
         this.turboGain.gain.rampTo(0, 0.12);
+        this.busGain?.gain.rampTo(0, 0.14);
         return;
       }
       if (this.lastEngineActive && nowMs - this.lastEngineRampAt < 45) {
@@ -160,6 +190,63 @@ class SoundEngine {
       this.lastEngineRampAt = nowMs;
 
       const profile = vehicle.soundProfile;
+      const speedRatio = Math.min(1.35, absSpeed / (vehicle.maxSpeed || 24));
+      const normSpd =
+        typeof rpmNorm === 'number'
+          ? Math.min(1.35, speedRatio * 0.28 + rpmNorm * 0.88)
+          : speedRatio;
+      const load = Math.max(0, Math.min(1, throttleLoad));
+
+      if (
+        profile === 'diesel' &&
+        this.isBusVehicle(vehicle.kind) &&
+        this.busPlayer?.loaded &&
+        this.busFilter &&
+        this.busGain
+      ) {
+        if (!this.lastBusActive) {
+          this.lastBusActive = true;
+          this.engineGain.gain.rampTo(0, 0.12);
+          this.engineSubGain.gain.rampTo(0, 0.12);
+          this.dieselChugGain.gain.rampTo(0, 0.1);
+          this.turboGain.gain.rampTo(0, 0.1);
+        }
+        if (this.busPlayer.state !== 'started') {
+          this.busPlayer.start();
+        }
+
+        const isDoubleDecker = vehicle.kind === 'bus_dd';
+        const isLocalBus = vehicle.kind === 'bus_local';
+        const baseRate = isDoubleDecker ? 0.86 : isLocalBus ? 0.98 : 0.94;
+        const rateSpan = isDoubleDecker ? 0.62 : isLocalBus ? 0.74 : 0.68;
+        const cutoffBase = isDoubleDecker ? 920 : isLocalBus ? 1180 : 1050;
+        const cutoffSpan = isDoubleDecker ? 1650 : isLocalBus ? 2100 : 1850;
+        const idleVol = isDoubleDecker ? 0.24 : isLocalBus ? 0.23 : 0.22;
+        const maxGainBoost = isDoubleDecker ? 0.24 : isLocalBus ? 0.24 : 0.23;
+
+        const targetRate = Math.max(
+          0.72,
+          Math.min(2.05, baseRate + normSpd * rateSpan + load * 0.16)
+        );
+        this.currentBusRate += (targetRate - this.currentBusRate) * 0.35;
+        this.busPlayer.playbackRate = this.currentBusRate;
+
+        const targetCutoff = Math.min(4800, cutoffBase + normSpd * cutoffSpan + load * 650);
+        const targetVol =
+          absSpeed > 0.4 || load > 0.1
+            ? idleVol + Math.min(1.2, normSpd) * maxGainBoost + load * 0.08
+            : idleVol;
+
+        this.busFilter.frequency.rampTo(targetCutoff, 0.09);
+        this.busGain.gain.rampTo(targetVol, 0.09);
+        return;
+      }
+
+      if (this.lastBusActive) {
+        this.lastBusActive = false;
+        this.busGain?.gain.rampTo(0, 0.12);
+      }
+
       const targetType: Tone.ToneOscillatorType =
         profile === 'electric' || profile === 'car'
           ? 'triangle'
@@ -171,15 +258,8 @@ class SoundEngine {
         this.engineOsc.type = targetType;
       }
 
-      const speedRatio = Math.min(1.35, absSpeed / (vehicle.maxSpeed || 24));
-      const normSpd =
-        typeof rpmNorm === 'number'
-          ? Math.min(1.35, speedRatio * 0.28 + rpmNorm * 0.88)
-          : speedRatio;
-      const load = Math.max(0, Math.min(1, throttleLoad));
-
       if (profile === 'diesel') {
-        // Heavy Bangladeshi bus / truck diesel engine:
+        // Heavy Bangladeshi bus (fallback) / truck diesel engine:
         // Deep 36-78 Hz sub thump + 64-154 Hz combustion harmonics + rhythmic chug + soft turbo spool
         const isDoubleDecker = vehicle.kind === 'bus_dd';
         const isTruck = vehicle.kind === 'truck';
@@ -489,6 +569,14 @@ class SoundEngine {
 
   public dispose(): void {
     try {
+      if (this.busPlayer) {
+        if (this.busPlayer.state === 'started') {
+          this.busPlayer.stop();
+        }
+        this.busPlayer.dispose();
+      }
+      this.busFilter?.dispose();
+      this.busGain?.dispose();
       this.engineOsc?.stop();
       this.engineOsc?.dispose();
       this.engineSubOsc?.stop();
@@ -519,6 +607,11 @@ class SoundEngine {
     } catch {
       // ignore
     }
+    this.busPlayer = null;
+    this.busFilter = null;
+    this.busGain = null;
+    this.lastBusActive = false;
+    this.lastEngineActive = false;
     this.ready = false;
   }
 }
