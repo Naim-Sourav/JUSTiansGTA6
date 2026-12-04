@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { AudioFX } from './audio';
+import {
+  AudioFX,
+  type AiTrafficAudioClass,
+  type AiTrafficEngineEntry,
+} from './audio';
 import { CockpitManager } from './cockpit';
 import {
   animateVehicleDamagedParts,
@@ -2679,6 +2683,25 @@ export function createBaperRastaEngine(
     return best ? { x: best.x, gap: best.gap } : null;
   }
 
+  function getSpatialAudio(worldX: number, worldZ: number): {
+    distanceM: number;
+    pan: number;
+    fwdRatio: number;
+  } {
+    const dx = worldX - state.playerX;
+    const dz = worldZ;
+    const distanceM = Math.hypot(dx, dz);
+    const lookBackYaw = state.camMode === 2 ? 0 : state.smoothLookBackYaw;
+    const viewYaw = state.camHeading + state.smoothOrbitYaw + lookBackYaw;
+    const cosY = Math.cos(viewYaw);
+    const sinY = Math.sin(viewYaw);
+    const rightDist = dx * cosY - dz * sinY;
+    const fwdDist = -dx * sinY - dz * cosY;
+    const pan = Math.max(-0.88, Math.min(0.88, rightDist / Math.max(7.5, distanceM * 0.65)));
+    const fwdRatio = distanceM > 0.2 ? fwdDist / distanceM : 1;
+    return { distanceM, pan, fwdRatio };
+  }
+
   function updateTrafficAI(
     e: TrafficEntity,
     dt: number,
@@ -2865,14 +2888,18 @@ export function createBaperRastaEngine(
 
     if (playerApproachingHeadOn && e.stopTimer <= 0) {
       e.dipperTimer = 0.35;
-      if (e.hornCooldown <= 0 && relPlayerAhead > 10) {
-        e.hornCooldown = 1.4 + Math.random() * 0.8;
+      const spHead = getSpatialAudio(e.x, e.z);
+      if (e.hornCooldown <= 0 && relPlayerAhead > 10 && spHead.distanceM < 54) {
+        e.hornCooldown = 3.2 + Math.random() * 2.0;
         AudioFX.playTrafficHorn(
-          e.isVip ? 'vip' : e.type === 'bus' || e.type === 'local_bus' ? 'bus' : e.type
+          e.isVip ? 'vip' : e.type === 'bus' || e.type === 'local_bus' ? 'bus' : e.type,
+          spHead.distanceM,
+          spHead.pan,
+          spHead.fwdRatio
         );
       }
       const closingSpd = Math.abs(e.currentSpeed) + Math.abs(state.speed);
-      if (relPlayerAhead < 17 && closingSpd > 10 && e.mass < 3.5 && e.panicTimer <= 0) {
+      if (relPlayerAhead < 17 && closingSpd > 11.5 && e.mass < 3.5 && e.panicTimer <= 0) {
         e.panicTimer = 0.9;
         e.hazardTimer = 1.2;
         const escapeSign = state.playerX >= e.x ? -1 : 1;
@@ -2880,7 +2907,9 @@ export function createBaperRastaEngine(
           -ROAD_HALF_W + e.halfW + 0.12,
           Math.min(ROAD_HALF_W - e.halfW - 0.12, e.x + escapeSign * 2.5)
         );
-        AudioFX.playSkid();
+        if (spHead.distanceM < 28) {
+          AudioFX.playSkid(0.62, false, spHead);
+        }
       } else if (e.type === 'car' && !e.isVip && relPlayerAhead < 30 && e.yieldTimer <= 0) {
         e.yieldTimer = 1.4;
         const yieldSign = state.playerX >= e.x ? -1 : 1;
@@ -2895,8 +2924,11 @@ export function createBaperRastaEngine(
     if (e.isVip && minSafeGap < 34 && e.stopTimer <= 0) {
       e.dipperTimer = 0.3;
       if (e.hornCooldown <= 0) {
-        e.hornCooldown = 1.8 + Math.random() * 0.9;
-        AudioFX.playTrafficHorn('vip');
+        e.hornCooldown = 3.8 + Math.random() * 2.2;
+        const spVip = getSpatialAudio(e.x, e.z);
+        if (spVip.distanceM < 54) {
+          AudioFX.playTrafficHorn('vip', spVip.distanceM, spVip.pan, spVip.fwdRatio);
+        }
         for (const other of trafficEntities) {
           if (other === e || other.damaged || other.lethal || other.isVip) continue;
           const relOther = (other.z - e.z) * dir;
@@ -2910,10 +2942,18 @@ export function createBaperRastaEngine(
     }
 
     // Truck distant air-horn warning
-    if (e.type === 'truck' && blocking && minSafeGap < 38 && e.hornCooldown <= 0 && e.stopTimer <= 0) {
-      e.hornCooldown = 2.6 + Math.random() * 1.4;
+    if (
+      e.type === 'truck' &&
+      blocking &&
+      minSafeGap < 34 &&
+      e.hornCooldown <= 0 &&
+      e.stopTimer <= 0 &&
+      Math.abs(e.z) < 54
+    ) {
+      e.hornCooldown = 5.5 + Math.random() * 3.0;
       e.dipperTimer = 0.35;
-      AudioFX.playTrafficHorn('truck');
+      const spTruck = getSpatialAudio(e.x, e.z);
+      AudioFX.playTrafficHorn('truck', spTruck.distanceM, spTruck.pan, spTruck.fwdRatio);
     }
 
     // Local bus bullying small vehicles ahead with horn
@@ -2921,13 +2961,15 @@ export function createBaperRastaEngine(
       e.type === 'local_bus' &&
       blocking &&
       blocking.halfW < 0.95 &&
-      minSafeGap < 20 &&
+      minSafeGap < 18 &&
       e.hornCooldown <= 0 &&
-      e.stopTimer <= 0
+      e.stopTimer <= 0 &&
+      Math.abs(e.z) < 50
     ) {
-      e.hornCooldown = 1.6 + Math.random() * 0.9;
+      e.hornCooldown = 4.2 + Math.random() * 2.4;
       e.dipperTimer = 0.25;
-      AudioFX.playTrafficHorn('bus');
+      const spBus = getSpatialAudio(e.x, e.z);
+      AudioFX.playTrafficHorn('bus', spBus.distanceM, spBus.pan, spBus.fwdRatio);
     }
 
     // 4. Accordion Wave Startup & Jam Frustration System
@@ -2945,10 +2987,18 @@ export function createBaperRastaEngine(
       e.reverseTimer <= 0
     ) {
       e.frustration += dt;
-      if (e.frustration > 4.5 && e.hornCooldown <= 0) {
-        e.hornCooldown = 2.0 + Math.random() * 1.8;
+      if (e.frustration > 6.8 && e.hornCooldown <= 0 && Math.abs(e.z) < 48) {
+        e.hornCooldown = 5.4 + Math.random() * 4.0;
         e.dipperTimer = 0.42;
-        AudioFX.playTrafficHorn(e.isVip ? 'vip' : e.type === 'local_bus' ? 'bus' : e.type);
+        if (Math.random() < 0.4) {
+          const spJam = getSpatialAudio(e.x, e.z);
+          AudioFX.playTrafficHorn(
+            e.isVip ? 'vip' : e.type === 'local_bus' ? 'bus' : e.type,
+            spJam.distanceM,
+            spJam.pan,
+            spJam.fwdRatio
+          );
+        }
       }
     } else if (e.currentSpeed > 4.0) {
       e.frustration = Math.max(0, e.frustration - dt * 1.8);
@@ -3171,7 +3221,12 @@ export function createBaperRastaEngine(
       if (e.reactionTimer > 0 && minSafeGap > stopStandOff + 6.0) {
         desiredSpeed = Math.min(desiredSpeed, Math.max(e.currentSpeed, baseCruise * 0.85));
       } else if (minSafeGap <= targetGapFloor) {
-        if (e.currentSpeed > 10.5 && minSafeGap < targetGapFloor - 0.6) AudioFX.playSkid();
+        if (e.currentSpeed > 12.5 && minSafeGap < targetGapFloor - 0.8) {
+          const spSkid = getSpatialAudio(e.x, e.z);
+          if (spSkid.distanceM < 28) {
+            AudioFX.playSkid(0.55, false, spSkid);
+          }
+        }
         desiredSpeed = 0;
       } else if (minSafeGap < followDist + 8.5) {
         const isSameDir = blocking.dir === dir && !headOnThreat;
@@ -3577,9 +3632,12 @@ export function createBaperRastaEngine(
                 handleImpactDamageResult(resB, b.x, b.y, b.z, b.heading, b.vx, b.vz, false);
               }
 
-              if (Math.abs(contactZ) < 42 && (assessA.shouldDent || assessB.shouldDent)) {
+              if (Math.abs(contactZ) < 48 && (assessA.shouldDent || assessB.shouldDent)) {
                 spawnSparks(contactX, 0.85, contactZ, 6);
-                AudioFX.playSmash();
+                AudioFX.playSmash(
+                  Math.max(assessA.severity, assessB.severity),
+                  getSpatialAudio(contactX, contactZ)
+                );
               }
             } else {
               // Gentle traffic rub / side-swipe scrape: peel paint along contact flanks & yield cleanly
@@ -4056,7 +4114,7 @@ export function createBaperRastaEngine(
                 spawnSparks(contactX, 0.85, contactZ, Math.round(3 + maxSev * 8));
                 state.shakeTimer = 0.1 + maxSev * 0.14;
                 state.shakeAmp = Math.min(0.4, 0.06 + maxSev * 0.28);
-                AudioFX.playSmash();
+                AudioFX.playSmash(maxSev, getSpatialAudio(contactX, contactZ));
               } else if (maxScrape >= 0.06) {
                 spawnSparks(contactX, 0.82, contactZ, 2);
                 AudioFX.playCurbThud();
@@ -4801,7 +4859,20 @@ export function createBaperRastaEngine(
     state.analog.footY = 0;
     state.analog.footSprint = false;
     AudioFX.updateEngine(0, null, false);
+    AudioFX.updateTrafficEngines({
+      active: false,
+      inQuietOrOpenVehicle: true,
+      entries: {},
+    });
     AudioFX.updateRain(0, false);
+    AudioFX.updateAmbience({
+      active: false,
+      absSpeed: 0,
+      insideCampus: false,
+      nightFactor: 0,
+      loadShedding: false,
+      inVehicle: false,
+    });
     AudioFX.playGameOver();
 
     if (state.loss > state.bestLoss) {
@@ -4875,6 +4946,9 @@ export function createBaperRastaEngine(
     if (fromDoorSequence) {
       v.mesh.userData.doorTarget = 0;
       AudioFX.playDoor(isBusKind(v.kind), false);
+      if (v.kind !== 'rickshaw') {
+        AudioFX.playEngineStart(v.kind);
+      }
       if (isBusKind(v.kind)) {
         callbacks.onToast(
           `🚌 দরজা খুলে ${v.name}-এ উঠলেন! 🪑 "সিট" বাটনে যেকোনো সিটে বসুন`,
@@ -4885,7 +4959,7 @@ export function createBaperRastaEngine(
       }
       void wasMovingTraffic;
     } else {
-      AudioFX.playBribe();
+      AudioFX.playEngineStart(v.kind);
       callbacks.onToast(`🚘 ${v.name}-এ উঠলেন! চালাতে W / ↑ চাপুন!`, '#ffd000');
     }
     emitHud(true);
@@ -5171,7 +5245,20 @@ export function createBaperRastaEngine(
       state.analog.footY = 0;
       state.analog.footSprint = false;
       AudioFX.updateEngine(0, null, false);
+      AudioFX.updateTrafficEngines({
+        active: false,
+        inQuietOrOpenVehicle: true,
+        entries: {},
+      });
       AudioFX.updateRain(0, false);
+      AudioFX.updateAmbience({
+        active: false,
+        absSpeed: 0,
+        insideCampus: false,
+        nightFactor: 0,
+        loadShedding: false,
+        inVehicle: false,
+      });
       emitHud(true);
     } else if (state.mode === 'PAUSED') {
       state.mode = 'PLAYING';
@@ -5200,7 +5287,13 @@ export function createBaperRastaEngine(
         } else if (e.lethal) {
           // Local bus & heavy truck refuse to budge — flash dipper & counter-honk!
           e.dipperTimer = 0.55;
-          AudioFX.playTrafficHorn(e.type === 'truck' ? 'truck' : 'bus');
+          const spBomb = getSpatialAudio(e.x, e.z);
+          AudioFX.playTrafficHorn(
+            e.type === 'truck' ? 'truck' : 'bus',
+            spBomb.distanceM,
+            spBomb.pan,
+            spBomb.fwdRatio
+          );
         }
       }
     });
@@ -5316,6 +5409,23 @@ export function createBaperRastaEngine(
 
   function toggleSound(): void {
     AudioFX.enabled = !AudioFX.enabled;
+    if (!AudioFX.enabled) {
+      AudioFX.updateEngine(0, null, false);
+      AudioFX.updateTrafficEngines({
+        active: false,
+        inQuietOrOpenVehicle: true,
+        entries: {},
+      });
+      AudioFX.updateRain(0, false);
+      AudioFX.updateAmbience({
+        active: false,
+        absSpeed: 0,
+        insideCampus: false,
+        nightFactor: 0,
+        loadShedding: false,
+        inVehicle: false,
+      });
+    }
     emitHud(true);
   }
 
@@ -5478,7 +5588,12 @@ export function createBaperRastaEngine(
           state.playerX += (dx / dist) * step;
           playerAvatar.position.z += (dz / dist) * step;
           playerAvatar.rotation.y = Math.atan2(-dx, -dz);
+          const prevWalkStep = Math.floor((state.walkCycle + Math.PI * 0.5) / Math.PI);
           state.walkCycle += 10 * dt;
+          const nextWalkStep = Math.floor((state.walkCycle + Math.PI * 0.5) / Math.PI);
+          if (nextWalkStep !== prevWalkStep) {
+            AudioFX.playFootstep(Math.abs(state.playerX) > ROAD_HALF_W, false);
+          }
           const sw = Math.sin(state.walkCycle) * 0.6;
           avatarLimbs.leftLeg.rotation.x = sw;
           avatarLimbs.rightLeg.rotation.x = -sw;
@@ -5686,7 +5801,7 @@ export function createBaperRastaEngine(
         }
       } else {
         if (state.wasHeavyBraking && v.isHeavy) {
-          AudioFX.playAirBrake(0.8);
+          AudioFX.playAirBrake(0.8, v.kind === 'truck');
           state.wasHeavyBraking = false;
         }
         if (boostActive && (!v.usesBattery || state.battery > 4)) {
@@ -5833,12 +5948,12 @@ export function createBaperRastaEngine(
 
       const absLatVel = Math.abs(lateralVel);
       const absLatAccel = Math.abs(latAccel);
-      const sharpCornering = speedMag > 8.2 && Math.abs(state.steerAngle) > 0.28;
-      const latVelSlip = Math.max(0, (absLatVel - 1.2) / 3.2);
-      const latAccelSlip = sharpCornering ? Math.max(0, (absLatAccel - 10.5) / 20.0) : 0;
+      const sharpCornering = speedMag > 13.5 && Math.abs(state.steerAngle) > 0.48;
+      const latVelSlip = Math.max(0, (absLatVel - 2.35) / 3.4);
+      const latAccelSlip = sharpCornering ? Math.max(0, (absLatAccel - 18.5) / 18.0) : 0;
       const brakeLockSlip =
-        brakeAmount > 0.65 && forwardVel > 8.5
-          ? Math.min(0.68, ((forwardVel - 8.5) / 11.0) * 0.68)
+        brakeAmount > 0.72 && forwardVel > 12.0
+          ? Math.min(0.74, ((forwardVel - 12.0) / 11.0) * 0.74)
           : 0;
       state.slipIntensity = Math.min(1, Math.max(latVelSlip, latAccelSlip * 0.92, brakeLockSlip));
 
@@ -5943,7 +6058,12 @@ export function createBaperRastaEngine(
       playerAvatar.position.x = state.playerX;
 
       if (absSpeed > 0.35) {
+        const prevWalkStep = Math.floor((state.walkCycle + Math.PI * 0.5) / Math.PI);
         state.walkCycle += absSpeed * dt * 1.45;
+        const nextWalkStep = Math.floor((state.walkCycle + Math.PI * 0.5) / Math.PI);
+        if (nextWalkStep !== prevWalkStep) {
+          AudioFX.playFootstep(onFootpath, absSpeed > 6.8);
+        }
         const swing = Math.sin(state.walkCycle) * Math.min(0.75, 0.35 + absSpeed * 0.055);
         avatarLimbs.leftLeg.rotation.x = swing;
         avatarLimbs.rightLeg.rotation.x = -swing;
@@ -6184,8 +6304,13 @@ export function createBaperRastaEngine(
           state.hadPrevSkidPos = false;
         }
 
-        if (state.slipIntensity > 0.34 && !onFootpath && state.rainIntensity < 0.55) {
-          AudioFX.playSkid(state.slipIntensity);
+        if (
+          state.rainIntensity < 0.55 &&
+          (state.slipIntensity > 0.68 ||
+            (onFootpath && state.slipIntensity > 0.56) ||
+            (state.smoothBrake > 0.76 && Math.abs(state.speed) > 13.5))
+        ) {
+          AudioFX.playSkid(state.slipIntensity, onFootpath);
         }
       } else {
         state.hadPrevSkidPos = false;
@@ -6274,6 +6399,18 @@ export function createBaperRastaEngine(
     }
 
     const nightFactor = applySkyAndLighting(nowSec, dt);
+    AudioFX.updateAmbience({
+      active: true,
+      absSpeed,
+      insideCampus,
+      nightFactor,
+      loadShedding: state.loadSheddingTimer > 0,
+      weatherState: state.weather,
+      inVehicle: Boolean(v),
+      isOpenVehicle: Boolean(
+        v && (v.kind === 'moto' || v.kind === 'rickshaw' || v.kind === 'cng')
+      ),
+    });
 
     // Manual Headlight Illumination (only active when player turns headlights ON!)
     // Projects downward onto the road ahead via real SpotLight + road-hugging light pool + short downward flare
@@ -6613,9 +6750,46 @@ export function createBaperRastaEngine(
         }
       } else {
         // Smart Human-Like AI driving with 6-state machine, personalities & natural weaving
+        const prevTrafficZ = e.z;
         updateTrafficAI(e, dt, scrollZ, obstacles, nowSec);
+        if (
+          !e.isBrokenDown &&
+          ((prevTrafficZ < 0 && e.z >= 0) || (prevTrafficZ > 0 && e.z <= 0))
+        ) {
+          const relZSpeed = Math.abs((e.z - prevTrafficZ) / Math.max(0.004, dt));
+          const spPass = getSpatialAudio(e.x, e.z);
+          AudioFX.playPassBy(e.type, relZSpeed, spPass.pan, Math.abs(e.x - state.playerX));
+        }
       }
     }
+
+    // Update spatialized real-time AI traffic engines (nearest bus, truck, car, cng, moto)
+    const aiEngineEntries: Partial<Record<AiTrafficAudioClass, AiTrafficEngineEntry>> = {};
+    for (let i = 0; i < trafficEntities.length; i++) {
+      const e = trafficEntities[i];
+      if (e.damaged || e.isBrokenDown) continue;
+      const sp = getSpatialAudio(e.x, e.z);
+      if (sp.distanceM >= 54) continue;
+      const cls: AiTrafficAudioClass =
+        e.type === 'bus' || e.type === 'local_bus' ? 'bus' : e.type;
+      const prevBest = aiEngineEntries[cls];
+      if (!prevBest || sp.distanceM < prevBest.distanceM) {
+        const spd = Math.abs(e.currentSpeed);
+        aiEngineEntries[cls] = {
+          distanceM: sp.distanceM,
+          pan: sp.pan,
+          speedMps: spd,
+          fwdRatio: sp.fwdRatio,
+          isStopped: e.stopTimer > 0 || spd < 0.7,
+        };
+      }
+    }
+    AudioFX.updateTrafficEngines({
+      active: true,
+      inQuietOrOpenVehicle:
+        !v || v.soundProfile === 'electric' || v.kind === 'moto' || v.kind === 'cng',
+      entries: aiEngineEntries,
+    });
 
     // Enforce solid vehicle-to-vehicle bodies across traffic, parked vehicles & player
     resolveSolidVehicleCollisions(v, scrollZ);
@@ -6874,7 +7048,7 @@ export function createBaperRastaEngine(
           spawnSparks(contactX, 0.9, contactZ, Math.round(3 + peakSev * 11));
           spawnDebris(contactX, 0.85, contactZ, 0x475569);
           spawnExhaustOrDust(contactX, 1.0, contactZ, 0x334155, 0.22 + peakSev * 0.2);
-          AudioFX.playSmash();
+          AudioFX.playSmash(peakSev, getSpatialAudio(contactX, contactZ));
         } else if (impactSpeed > 1.8) {
           AudioFX.playCurbThud();
         }
@@ -7637,7 +7811,20 @@ export function createBaperRastaEngine(
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       AudioFX.updateEngine(0, null, false);
+      AudioFX.updateTrafficEngines({
+        active: false,
+        inQuietOrOpenVehicle: true,
+        entries: {},
+      });
       AudioFX.updateRain(0, false);
+      AudioFX.updateAmbience({
+        active: false,
+        absSpeed: 0,
+        insideCampus: false,
+        nightFactor: 0,
+        loadShedding: false,
+        inVehicle: false,
+      });
 
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
