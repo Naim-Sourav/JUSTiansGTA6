@@ -1416,6 +1416,20 @@ export function createBaperRastaEngine(
   }
 
   const _handlingEffects = createHandlingEffects();
+  let lastHapticMs = 0;
+
+  function pulseHaptic(ms: number): void {
+    const now = performance.now();
+    if (now - lastHapticMs < 180) return;
+    lastHapticMs = now;
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(ms);
+      }
+    } catch {
+      // ignore unsupported environments
+    }
+  }
 
   function handleImpactDamageResult(
     res: ImpactDamageResult,
@@ -5791,7 +5805,7 @@ export function createBaperRastaEngine(
 
       if (isBraking) {
         if (forwardVel > 0.4) {
-          const speedBrakeCurve = 0.78 + 0.22 * Math.min(1, forwardVel / 14);
+          const speedBrakeCurve = 0.88 + 0.34 * Math.min(1, forwardVel / 18);
           forwardVel = Math.max(0, forwardVel - v.brakeForce * effBrake * speedBrakeCurve * wetBrakeMult * dt);
           if (v.isHeavy && forwardVel > 3.5 && effBrake > 0.4) {
             state.wasHeavyBraking = true;
@@ -5846,29 +5860,52 @@ export function createBaperRastaEngine(
 
       longAccel = (forwardVel - prevForwardVel) / Math.max(0.005, dt);
 
+      const speedMag = Math.abs(forwardVel);
       const steerSpeed = v.steerSpeed || 7.5;
+      const highSpeedSteerScale = 1 / (1 + speedMag * (v.isHeavy ? 0.015 : 0.022));
+      const effectiveSteerSpeed = steerSpeed * (0.58 + 0.42 * highSpeedSteerScale);
       if (steerInput !== 0) {
         const sameDir = steerInput * state.steerAngle >= 0;
-        const turnRateScale = sameDir ? 1.15 : 1.75;
-        state.steerAngle += (steerInput - state.steerAngle) * (1 - Math.exp(-steerSpeed * turnRateScale * dt));
+        const turnRateScale = sameDir ? 1.05 : 1.75;
+        state.steerAngle += (steerInput - state.steerAngle) * (1 - Math.exp(-effectiveSteerSpeed * turnRateScale * dt));
       } else {
-        state.steerAngle += (0 - state.steerAngle) * (1 - Math.exp(-steerSpeed * 1.65 * dt));
+        state.steerAngle += (0 - state.steerAngle) * (1 - Math.exp(-steerSpeed * 1.7 * dt));
       }
 
       const absSteer = Math.abs(state.steerAngle);
-      const shapedSteer = Math.sign(state.steerAngle) * (0.68 * absSteer + 0.32 * absSteer * absSteer);
+      const shapedSteer = Math.sign(state.steerAngle) * (0.54 * absSteer + 0.46 * absSteer * absSteer);
 
-      // Apply damage module handling effects: pulling to struck side, steering wobble, grip loss, roll lean & road rub
-      const speedMag = Math.abs(forwardVel);
+      // Apply damage module handling effects + speed-sensitive highway damping
       const lowSpeedFactor = Math.min(1, speedMag / 4.0);
-      const highSpeedDamp = 1 / (1 + speedMag * (v.isHeavy ? 0.017 : 0.012));
+      const highSpeedDamp =
+        1 / (1 + speedMag * (v.isHeavy ? 0.022 : 0.024) + speedMag * speedMag * 0.00028);
       const moveDir = forwardVel >= -0.05 ? 1 : -1;
       const damageSteerNoise = _handlingEffects.steerPull + _handlingEffects.steerWobble;
       const yawRate =
         shapedSteer * moveDir * v.turnRate * lowSpeedFactor * highSpeedDamp +
         damageSteerNoise * moveDir;
 
-      state.playerHeading += (yawRate + state.yawVel) * dt;
+      // Gentle road-heading stabilization when cruising nearly straight with no steering input
+      let alignYaw = 0;
+      if (
+        !isPassengerAutoDriving &&
+        Math.abs(steerInput) < 0.04 &&
+        Math.abs(state.steerAngle) < 0.08 &&
+        forwardVel > 4.2 &&
+        Math.abs(state.playerX) <= ROAD_HALF_W + 2.5 &&
+        Math.abs(_handlingEffects.steerPull) < 0.02
+      ) {
+        const roadAxis = Math.cos(state.playerHeading) >= 0 ? 0 : Math.PI;
+        let roadErr = roadAxis - state.playerHeading;
+        while (roadErr > Math.PI) roadErr -= Math.PI * 2;
+        while (roadErr < -Math.PI) roadErr += Math.PI * 2;
+        if (Math.abs(roadErr) > 0.002 && Math.abs(roadErr) < 0.13) {
+          const taper = 1 - Math.abs(roadErr) / 0.13;
+          alignYaw = roadErr * 2.1 * taper * Math.min(1, forwardVel / 14);
+        }
+      }
+
+      state.playerHeading += (yawRate + alignYaw + state.yawVel) * dt;
       state.yawVel *= Math.exp(-5.2 * dt);
       if (Math.abs(state.yawVel) < 0.002) state.yawVel = 0;
       if (state.playerHeading > Math.PI) state.playerHeading -= Math.PI * 2;
@@ -5931,6 +5968,7 @@ export function createBaperRastaEngine(
         state.heaveVel += (onFootpathNow ? -1.8 : 1.3) * (v.isHeavy ? 0.75 : 1.0);
         state.pitchVel += onFootpathNow ? 0.38 : -0.28;
         AudioFX.playCurbThud();
+        pulseHaptic(12);
       }
       state.wasOnFootpath = onFootpathNow;
 
@@ -6038,6 +6076,7 @@ export function createBaperRastaEngine(
         );
         spawnSparks(contactWorldX, wY + 0.75, 0, dentSev >= 0.18 ? 5 : 2);
         AudioFX.playCurbThud();
+        pulseHaptic(dentSev >= 0.18 ? 22 : 12);
         state.speed *= 0.94;
       }
     }
@@ -7049,8 +7088,10 @@ export function createBaperRastaEngine(
           spawnDebris(contactX, 0.85, contactZ, 0x475569);
           spawnExhaustOrDust(contactX, 1.0, contactZ, 0x334155, 0.22 + peakSev * 0.2);
           AudioFX.playSmash(peakSev, getSpatialAudio(contactX, contactZ));
+          pulseHaptic(Math.round(18 + Math.min(1, peakSev) * 28));
         } else if (impactSpeed > 1.8) {
           AudioFX.playCurbThud();
+          pulseHaptic(12);
         }
 
         // Shattered glass bursts & scatters across the road ONLY on genuine crashes!
@@ -7227,21 +7268,25 @@ export function createBaperRastaEngine(
     const nowMs = performance.now();
     const nowSec = nowMs * 0.001;
 
-    // Gentle yaw-only auto-centering in Third-Person only while actively cruising forward;
-    // preserve user's chosen camera elevation (orbitPitch) and keep First-Person head-look steady.
+    // Smooth yaw & cockpit head-look auto-centering while actively cruising;
+    // preserves manual third-person orbit elevation (orbitPitch).
+    const autoRecenterDelay = isFirstPerson ? 2400 : 3200;
     if (
-      !isFirstPerson &&
       !state.orbitDragging &&
       !state.lookBackHeld &&
       state.mode === 'PLAYING' &&
-      state.speed > 5.2 &&
-      nowMs - state.lastCamInputTime > 5500
+      Math.abs(state.speed) > 3.5 &&
+      nowMs - state.lastCamInputTime > autoRecenterDelay
     ) {
       let yawErr = -state.orbitYaw;
       while (yawErr > Math.PI) yawErr -= Math.PI * 2;
       while (yawErr < -Math.PI) yawErr += Math.PI * 2;
-      const recenterLerp = 1 - Math.exp(-2.4 * safeDt);
+      const recenterRate = isFirstPerson ? 1.8 : 2.6;
+      const recenterLerp = 1 - Math.exp(-recenterRate * safeDt);
       state.orbitYaw += yawErr * recenterLerp;
+      if (isFirstPerson) {
+        state.orbitPitch += (0 - state.orbitPitch) * recenterLerp;
+      }
     }
 
     // Crisp 1:1 tracking while actively dragging; silky settle once released
@@ -7305,8 +7350,8 @@ export function createBaperRastaEngine(
         (2 * Math.atan(Math.tan(minHorizRad * 0.5) / Math.max(0.48, camera.aspect)) * 180) /
         Math.PI;
       const baseFpFov =
-        Math.max(66, Math.min(84, aspectFov)) + Math.min(3.5, Math.abs(state.speed) * 0.22);
-      const targetFov = Math.max(38, Math.min(90, baseFpFov / state.smoothFpZoom));
+        Math.max(68, Math.min(84, aspectFov)) + Math.min(7.5, Math.abs(state.speed) * 0.24);
+      const targetFov = Math.max(38, Math.min(92, baseFpFov / state.smoothFpZoom));
       const fovLerp = 1 - Math.exp(-7 * safeDt);
       const nextFov = camera.fov + (targetFov - camera.fov) * fovLerp;
       if (Math.abs(nextFov - camera.fov) > 0.08) {
@@ -7322,14 +7367,21 @@ export function createBaperRastaEngine(
         const baseLookY = activeSeat ? activeSeat.lookLocal[1] : rig.lookLocal.y;
         const baseLookZ = activeSeat ? activeSeat.lookLocal[2] : rig.lookLocal.z;
 
-        // Smooth frame-rate-independent head dynamics + momentum head-throw spring on crash impacts
+        // Keep camera steady on small steering taps (deadzone < 0.35), with only subtle silky look-into-turn on deep sustained bends
+        const absSteerAng = Math.abs(state.steerAngle);
+        const sustainedSteer =
+          absSteerAng > 0.35
+            ? Math.sign(state.steerAngle) * ((absSteerAng - 0.35) / 0.65)
+            : 0;
+        const speedBlend = Math.min(1, Math.abs(state.speed) / 6.0);
         const targetHeadYaw = isDriver
-          ? state.steerAngle * (v.isHeavy ? 0.08 : 0.11) * Math.min(1, Math.abs(state.speed) / 4.5)
+          ? sustainedSteer * (v.isHeavy ? 0.035 : 0.05) * speedBlend
           : 0;
-        const targetHeadSway = -state.roll * 0.09;
-        const headLerp = 1 - Math.exp(-9.5 * safeDt);
-        state.fpHeadYaw += (targetHeadYaw - state.fpHeadYaw) * headLerp;
-        state.fpHeadSway += (targetHeadSway - state.fpHeadSway) * headLerp;
+        const targetHeadSway = -state.roll * 0.05;
+        const headYawLerp = 1 - Math.exp(-(Math.abs(targetHeadYaw) > Math.abs(state.fpHeadYaw) ? 2.8 : 4.0) * safeDt);
+        const headSwayLerp = 1 - Math.exp(-4.5 * safeDt);
+        state.fpHeadYaw += (targetHeadYaw - state.fpHeadYaw) * headYawLerp;
+        state.fpHeadSway += (targetHeadSway - state.fpHeadSway) * headSwayLerp;
 
         const fpStiff = 78;
         const fpDamp = 13.5;
@@ -7340,7 +7392,7 @@ export function createBaperRastaEngine(
         state.fpImpactY = Math.max(-0.14, Math.min(0.14, state.fpImpactY + state.fpImpactVelY * safeDt));
         state.fpImpactZ = Math.max(-0.24, Math.min(0.24, state.fpImpactZ + state.fpImpactVelZ * safeDt));
 
-        const camRoll = v.kind === 'moto' ? cockpitRoll * 0.78 : cockpitRoll * 0.62;
+        const camRoll = v.kind === 'moto' ? cockpitRoll * 0.65 : cockpitRoll * 0.38;
         _fpEuler.set(cockpitPitch, state.playerHeading, camRoll, 'YXZ');
         _fpQuat.setFromEuler(_fpEuler);
 
@@ -7416,7 +7468,12 @@ export function createBaperRastaEngine(
     let diff = state.playerHeading - state.camHeading;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    const baseFollow = isFirstPerson ? 20 : !v ? 22 : v.isHeavy ? 5.4 : 7.2;
+    const speedFollowBoost = v ? Math.min(3.2, Math.abs(state.speed) * 0.085) : 0;
+    const baseFollow = isFirstPerson
+      ? 20
+      : !v
+        ? 22
+        : (v.isHeavy ? 5.8 : 7.6) + speedFollowBoost;
     const followStiffness = !v ? baseFollow : state.orbitDragging ? baseFollow * 0.35 : baseFollow;
     state.camHeading += diff * (1 - Math.exp(-followStiffness * safeDt));
 

@@ -43,6 +43,16 @@ const INITIAL_HUD: HudSnapshot = {
 
 const CAM_LABELS = ['🎥 মাঝে', '🎥 দূরে', '🚘 ককপিট'] as const;
 
+function triggerHaptic(ms: number): void {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
+  } catch {
+    // ignore unsupported environments
+  }
+}
+
 interface SteeringTouchPadProps {
   onSteerChange: (steer: number) => void;
 }
@@ -50,49 +60,85 @@ interface SteeringTouchPadProps {
 function SteeringTouchPad({ onSteerChange }: SteeringTouchPadProps) {
   const padRef = useRef<HTMLDivElement | null>(null);
   const barDotRef = useRef<HTMLDivElement | null>(null);
-  const pointersRef = useRef<Map<number, number>>(new Map());
+  const pointersRef = useRef<Map<number, { dir: -1 | 1; startMs: number }>>(new Map());
+  const rafRef = useRef<number | null>(null);
+  const lastSteerRef = useRef(0);
   const [steerDir, setSteerDir] = useState<-1 | 0 | 1>(0);
 
-  const syncSteer = useCallback(() => {
-    let sum = 0;
-    let count = 0;
-    pointersRef.current.forEach((v) => {
-      sum += v;
-      count++;
-    });
-    const next = count > 0 ? Math.max(-1, Math.min(1, sum)) : 0;
-    onSteerChange(next);
+  const stopHoldLoop = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
 
-    if (barDotRef.current) {
-      barDotRef.current.style.left = `${50 - next * 38}%`;
-      barDotRef.current.style.backgroundColor =
-        next !== 0 ? '#e2c275' : 'rgba(255,255,255,0.28)';
+  const applySteerUi = useCallback(
+    (val: number, dir: -1 | 0 | 1) => {
+      if (Math.abs(val - lastSteerRef.current) > 0.004 || (val === 0 && lastSteerRef.current !== 0)) {
+        lastSteerRef.current = val;
+        onSteerChange(val);
+      }
+      if (barDotRef.current) {
+        barDotRef.current.style.left = `${50 - val * 38}%`;
+        barDotRef.current.style.backgroundColor =
+          val !== 0 ? '#e2c275' : 'rgba(255,255,255,0.28)';
+      }
+      setSteerDir((prev) => (prev === dir ? prev : dir));
+    },
+    [onSteerChange]
+  );
+
+  const stepHoldRamp = useCallback(() => {
+    let sum = 0;
+    let latestLeftMs = 0;
+    let latestRightMs = 0;
+    pointersRef.current.forEach((entry) => {
+      sum += entry.dir;
+      if (entry.dir > 0 && entry.startMs > latestLeftMs) latestLeftMs = entry.startMs;
+      if (entry.dir < 0 && entry.startMs > latestRightMs) latestRightMs = entry.startMs;
+    });
+
+    const netDir: -1 | 0 | 1 = sum > 0 ? 1 : sum < 0 ? -1 : 0;
+    if (netDir === 0) {
+      applySteerUi(0, 0);
+      rafRef.current = null;
+      return;
     }
 
-    const nextDir: -1 | 0 | 1 = next > 0.08 ? 1 : next < -0.08 ? -1 : 0;
-    setSteerDir((prev) => (prev === nextDir ? prev : nextDir));
-  }, [onSteerChange]);
+    const startMs = netDir > 0 ? latestLeftMs : latestRightMs;
+    const heldSec = Math.max(0, (performance.now() - startMs) / 1000);
+    // Touch-and-hold progressive ramp: crisp initial micro-tap (0.26) ramping smoothly to full lock (1.0) over 0.42s
+    const t = Math.min(1, heldSec / 0.42);
+    const eased = 1 - Math.pow(1 - t, 1.8);
+    const mag = 0.26 + 0.74 * eased;
+    applySteerUi(netDir * mag, netDir);
 
-  // Measure against the visible padRef even when touch lands in the outer forgiving hit-padding!
-  const computeSteerFromX = useCallback((clientX: number): number => {
+    if (t < 1 || pointersRef.current.size > 0) {
+      rafRef.current = requestAnimationFrame(stepHoldRamp);
+    } else {
+      rafRef.current = null;
+    }
+  }, [applySteerUi]);
+
+  const syncSteer = useCallback(() => {
+    if (pointersRef.current.size === 0) {
+      stopHoldLoop();
+      applySteerUi(0, 0);
+      return;
+    }
+    stopHoldLoop();
+    stepHoldRamp();
+  }, [applySteerUi, stepHoldRamp, stopHoldLoop]);
+
+  const pickSideOnTouch = useCallback((clientX: number): -1 | 1 => {
     const el = padRef.current;
-    if (!el) return 0;
+    if (!el) return 1;
     const rect = el.getBoundingClientRect();
-    if (rect.width <= 0) return 0;
-    const rel = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    if (rel <= 0.44) return 1;
-    if (rel >= 0.56) return -1;
-    if (rel < 0.49) return (0.49 - rel) / 0.05;
-    if (rel > 0.51) return -(rel - 0.51) / 0.05;
-    return 0;
+    if (rect.width <= 0) return 1;
+    return clientX <= rect.left + rect.width * 0.5 ? 1 : -1;
   }, []);
 
   useEffect(() => {
-    const onMove = (e: PointerEvent) => {
-      if (!pointersRef.current.has(e.pointerId)) return;
-      pointersRef.current.set(e.pointerId, computeSteerFromX(e.clientX));
-      syncSteer();
-    };
     const onUp = (e: PointerEvent) => {
       if (!pointersRef.current.has(e.pointerId)) return;
       pointersRef.current.delete(e.pointerId);
@@ -104,23 +150,25 @@ function SteeringTouchPad({ onSteerChange }: SteeringTouchPadProps) {
       syncSteer();
     };
 
-    window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerup', onUp, { passive: true });
     window.addEventListener('pointercancel', onUp, { passive: true });
     window.addEventListener('blur', onBlur);
     return () => {
-      window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
       window.removeEventListener('blur', onBlur);
       pointersRef.current.clear();
+      stopHoldLoop();
+      onSteerChange(0);
     };
-  }, [computeSteerFromX, syncSteer]);
+  }, [onSteerChange, stopHoldLoop, syncSteer]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    pointersRef.current.set(e.pointerId, computeSteerFromX(e.clientX));
+    const dir = pickSideOnTouch(e.clientX);
+    pointersRef.current.set(e.pointerId, { dir, startMs: performance.now() });
+    triggerHaptic(8);
     syncSteer();
   };
 
@@ -144,7 +192,7 @@ function SteeringTouchPad({ onSteerChange }: SteeringTouchPadProps) {
             : 'bg-[#0b0e14]/35 border-white/12 opacity-75'
         }`}
       >
-        {/* Slim proportional steering bar */}
+        {/* Slim proportional hold-ramp indicator bar */}
         <div className="relative h-[3px] bg-white/10 rounded-full mb-1 overflow-hidden">
           <div
             ref={barDotRef}
@@ -450,6 +498,7 @@ function RacingPedals({ onAnalogChange, speedKmh, isReverse }: RacingPedalsProps
     e.preventDefault();
     e.stopPropagation();
     boostBtnPointersRef.current.add(e.pointerId);
+    triggerHaptic(10);
     syncPedals();
   };
 
@@ -1443,7 +1492,7 @@ export default function App() {
               <div className="grid grid-cols-1 sm:grid-cols-2 [@media(max-height:480px)]:grid-cols-2 gap-1.5 sm:gap-2 text-left mb-3 [@media(max-height:480px)]:mb-2 text-[0.74rem] sm:text-[0.8rem]">
                 <div className="bg-white/[0.07] border border-white/15 rounded-[10px] px-2.5 py-1.5 leading-snug">
                   <strong className="text-[#ffd000] block mb-0.5">🏎️ টাচপ্যাড ও কীবোর্ড কন্ট্রোল</strong>
-                  বাম পাশে ডানে-বামে স্টিয়ারিং টাচপ্যাড, আর ডান পাশে গ্যাস-ব্রেক ও টান প্যাডেল! কীবোর্ডে WASD / Arrow দিয়েও চালাতে পারবেন।
+                  বাম পাশে টাচ-এন্ড-হোল্ড স্টিয়ারিং প্যাড (চাপ দিয়ে ধরলে ধীরে পূর্ণ টার্ন), আর ডান পাশে গ্যাস-ব্রেক ও টান প্যাডেল! কীবোর্ডে WASD / Arrow দিয়েও চালাতে পারবেন।
                 </div>
                 <div className="bg-white/[0.07] border border-white/15 rounded-[10px] px-2.5 py-1.5 leading-snug">
                   <strong className="text-[#ffd000] block mb-0.5">🚘 GTA মোড: যেকোনো যান চালান!</strong>
