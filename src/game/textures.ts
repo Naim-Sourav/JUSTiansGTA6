@@ -5526,6 +5526,404 @@ export function createBkashNagadSideBannerTexture(): THREE.CanvasTexture {
   return finalizeColorTexture(c);
 }
 
+export function createShopRentalRedSignTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 384;
+  c.height = 192;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#b91c1c';
+  ctx.fillRect(0, 0, 384, 192);
+  ctx.strokeStyle = '#fde047';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(5, 5, 374, 182);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 34px "Hind Siliguri", sans-serif';
+  ctx.fillText('এই স্টোর-দোকান', 192, 52);
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 30px "Hind Siliguri", sans-serif';
+  ctx.fillText('ভাড়া দেওয়া হইবে', 192, 98);
+
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(28, 130, 328, 42);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillText('যোগাযোগঃ ০১৭৫৩-৭৩১৬৭৩', 192, 152);
+
+  return finalizeColorTexture(c);
+}
+
+export function createBangaliyanaBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 640;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  // Top colorful food photo header bar
+  ctx.fillStyle = '#fde68a';
+  ctx.fillRect(0, 0, 640, 46);
+  const topThumbs = ['#dc2626', '#16a34a', '#d97706', '#ea580c', '#b45309', '#15803d'];
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = topThumbs[i];
+    ctx.fillRect(8 + i * 105, 6, 94, 34);
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.arc(55 + i * 105, 23, 12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Dark chocolate/charcoal main background
+  ctx.fillStyle = '#1c1412';
+  ctx.fillRect(0, 46, 640, 210);
+  ctx.strokeStyle = '#d97706';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 50, 632, 202);
+
+  // Ornamental crimson/gold brand title
+  ctx.fillStyle = '#ef4444';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 58px "Hind Siliguri", sans-serif';
+  ctx.fillText('বাঙালিয়ানা', 320, 96);
+  ctx.strokeStyle = '#fde047';
+  ctx.lineWidth = 1.5;
+  ctx.strokeText('বাঙালিয়ানা', 320, 96);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 18px "Hind Siliguri", sans-serif';
+  ctx.fillText('সুস্বাদু ও রুচিশীল খাবারের সমাহার · যবিপ্রবি সংলগ্ন', 320, 138);
+
+  // 5 signature circular dish photos across lower half
+  const dishCols = ['#b91c1c', '#d97706', '#9a3412', '#ca8a04', '#7c2d12'];
+  for (let i = 0; i < 5; i++) {
+    const cx = 96 + i * 112;
+    const cy = 194;
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 33, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = dishCols[i];
+    ctx.beginPath();
+    ctx.arc(cx, cy, 29, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.arc(cx - 5, cy - 4, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#15803d';
+    ctx.beginPath();
+    ctx.arc(cx + 8, cy + 7, 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return finalizeColorTexture(c);
+}
+
+export function createCoachingPoleBoardTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 320;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#15803d';
+  ctx.fillRect(0, 0, 256, 320);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(10, 10, 236, 138);
+  ctx.fillRect(10, 172, 236, 138);
+
+  ctx.fillStyle = '#14532d';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 26px "Hind Siliguri", sans-serif';
+  ctx.fillText('সবুজায়ন কোচিং', 128, 52);
+  ctx.fillStyle = '#b91c1c';
+  ctx.font = 'bold 20px "Hind Siliguri", sans-serif';
+  ctx.fillText('ভর্তি চলছে · যবিপ্রবি', 128, 102);
+
+  ctx.fillStyle = '#0369a1';
+  ctx.font = 'bold 24px "Hind Siliguri", sans-serif';
+  ctx.fillText('উন্নয়ন হোমিও হল', 128, 214);
+  ctx.fillStyle = '#1e293b';
+  ctx.font = 'bold 18px "Hind Siliguri", sans-serif';
+  ctx.fillText('সকাল ৯টা – রাত ৯টা', 128, 266);
+
+  return finalizeColorTexture(c);
+}
+
+export function createCyclistBillboardTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 384;
+  const ctx = c.getContext('2d')!;
+
+  // Sky-to-horizon backdrop
+  const sky = ctx.createLinearGradient(0, 0, 0, 250);
+  sky.addColorStop(0, '#bae6fd');
+  sky.addColorStop(1, '#e0f2fe');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 512, 384);
+
+  // Rolling green hills + asphalt curve
+  ctx.fillStyle = '#65a30d';
+  ctx.beginPath();
+  ctx.moveTo(0, 255);
+  ctx.quadraticCurveTo(150, 185, 310, 240);
+  ctx.quadraticCurveTo(420, 200, 512, 235);
+  ctx.lineTo(512, 384);
+  ctx.lineTo(0, 384);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#475569';
+  ctx.beginPath();
+  ctx.moveTo(30, 384);
+  ctx.quadraticCurveTo(210, 285, 420, 384);
+  ctx.closePath();
+  ctx.fill();
+
+  // Cyclist silhouette on the right
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(275, 290, 36, 0, Math.PI * 2);
+  ctx.arc(385, 290, 36, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = '#eab308';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(275, 290);
+  ctx.lineTo(330, 230);
+  ctx.lineTo(385, 290);
+  ctx.moveTo(330, 230);
+  ctx.lineTo(305, 195);
+  ctx.stroke();
+  // Rider torso + helmet
+  ctx.fillStyle = '#1e293b';
+  ctx.beginPath();
+  ctx.arc(325, 148, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(304, 134, 42, 16);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(304, 174, 42, 62);
+
+  // Bengali headline top-left
+  ctx.fillStyle = '#14532d';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 38px "Hind Siliguri", sans-serif';
+  ctx.fillText('জীবনের গতি', 28, 66);
+  ctx.fillStyle = '#b91c1c';
+  ctx.font = 'bold 26px "Hind Siliguri", sans-serif';
+  ctx.fillText('চলুক নির্ভয়ে, সুস্থতায়', 28, 114);
+
+  return finalizeColorTexture(c);
+}
+
+export function createFireUpBannerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 144;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#111827';
+  ctx.fillRect(0, 0, 512, 144);
+  ctx.strokeStyle = '#ea580c';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(3, 3, 506, 138);
+
+  // Stylized orange/yellow flame emblems on left
+  [54, 114].forEach((fx) => {
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(fx, 70, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(fx, 34);
+    ctx.quadraticCurveTo(fx + 20, 62, fx, 90);
+    ctx.quadraticCurveTo(fx - 20, 62, fx, 34);
+    ctx.fill();
+  });
+
+  ctx.fillStyle = '#fde047';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'italic bold 60px sans-serif';
+  ctx.fillText('FIRE UP!', 320, 68);
+
+  ctx.fillStyle = '#f97316';
+  ctx.font = 'bold 18px "Hind Siliguri", sans-serif';
+  ctx.fillText('ফাস্ট ফুড · বার্গার · কফি · কোল্ড ড্রিংকস', 320, 118);
+
+  return finalizeColorTexture(c);
+}
+
+export function createRuralAdBillboardTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#d9f99d';
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillStyle = '#4d7c0f';
+  ctx.fillRect(0, 165, 512, 91);
+
+  // Left red emblem pill
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(22, 24, 156, 48);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 22px "Hind Siliguri", sans-serif';
+  ctx.fillText('সমৃদ্ধ আগামী', 100, 48);
+
+  // Right purple accent character block
+  ctx.fillStyle = '#6d28d9';
+  ctx.beginPath();
+  ctx.arc(416, 108, 34, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(382, 138, 68, 86);
+
+  ctx.fillStyle = '#14532d';
+  ctx.font = 'bold 34px "Hind Siliguri", sans-serif';
+  ctx.fillText('কৃষি ও গ্রামীণ সেবা', 210, 112);
+  ctx.fillStyle = '#1e3a8a';
+  ctx.font = 'bold 22px "Hind Siliguri", sans-serif';
+  ctx.fillText('আধুনিক প্রযুক্তিতে নিরাপদ ভবিষ্যৎ', 210, 152);
+
+  return finalizeColorTexture(c);
+}
+
+export function createDiagonalMuralWallTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 512, 128);
+  const stripeCols = ['#dc2626', '#2563eb', '#eab308', '#16a34a', '#ea580c', '#0284c7'];
+  for (let i = -2; i < 16; i++) {
+    ctx.fillStyle = stripeCols[((i % stripeCols.length) + stripeCols.length) % stripeCols.length];
+    ctx.beginPath();
+    const x0 = i * 44;
+    ctx.moveTo(x0, 128);
+    ctx.lineTo(x0 + 26, 128);
+    ctx.lineTo(x0 + 68, 0);
+    ctx.lineTo(x0 + 42, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+  ctx.fillRect(0, 106, 512, 22);
+
+  return finalizeColorTexture(c, 3, 1);
+}
+
+export function createLandNoticeSignTexture(variant: 'white' | 'black' = 'white'): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 384;
+  c.height = 224;
+  const ctx = c.getContext('2d')!;
+
+  if (variant === 'black') {
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(0, 0, 384, 224);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, 376, 216);
+    ctx.fillStyle = '#facc15';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 42px "Hind Siliguri", sans-serif';
+    ctx.fillText('জমি বিক্রয় হইবে', 192, 74);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 26px "Hind Siliguri", sans-serif';
+    ctx.fillText('যবিপ্রবি রোড সংলগ্ন · ১০ শতক', 192, 132);
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText('০১৭১২-০০০০০০', 192, 178);
+  } else {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, 384, 224);
+    ctx.strokeStyle = '#1e3a8a';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, 376, 216);
+    ctx.fillStyle = '#b91c1c';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 34px "Hind Siliguri", sans-serif';
+    ctx.fillText('বিজ্ঞপ্তি / প্রস্তাবিত জমি', 192, 54);
+    ctx.fillStyle = '#1e3a8a';
+    ctx.fillRect(24, 88, 336, 46);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 24px "Hind Siliguri", sans-serif';
+    ctx.fillText('যবিপ্রবি সংলগ্ন বাণিজ্যিক প্লট', 192, 111);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 22px "Hind Siliguri", sans-serif';
+    ctx.fillText('যোগাযোগঃ স্থানীয় অফিস', 192, 172);
+  }
+
+  return finalizeColorTexture(c);
+}
+
+export function createDarkGoldNameplateTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 320;
+  c.height = 160;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, 320, 160);
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(6, 6, 308, 148);
+
+  ctx.fillStyle = '#fde047';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 30px sans-serif';
+  ctx.fillText('MOHSIN MANSION', 160, 56);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 22px "Hind Siliguri", sans-serif';
+  ctx.fillText('মহসিন ম্যানশন · স্বাধীনতা সড়ক', 160, 108);
+
+  return finalizeColorTexture(c);
+}
+
+export function createCampusBlueBoardTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 320;
+  c.height = 192;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#1e3a8a';
+  ctx.fillRect(0, 0, 320, 192);
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(4, 4, 312, 184);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 28px "Hind Siliguri", sans-serif';
+  ctx.fillText('যশোর বিজ্ঞান ও প্রযুক্তি', 160, 48);
+  ctx.fillText('বিশ্ববিদ্যালয়', 160, 86);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(24, 118, 272, 48);
+  ctx.fillStyle = '#1e3a8a';
+  ctx.font = 'bold 22px "Hind Siliguri", sans-serif';
+  ctx.fillText('ক্যাম্পাস গেট · সংরক্ষিত এলাকা', 160, 142);
+
+  return finalizeColorTexture(c);
+}
+
 const cachedHeadlightTex: Record<string, THREE.CanvasTexture> = {};
 
 export function createHeadlightGroundTexture(dual: boolean): THREE.CanvasTexture {

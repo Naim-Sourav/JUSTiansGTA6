@@ -6,22 +6,29 @@ import {
   createAponHotelBannerTexture,
   createArafatPhotostatBannerTexture,
   createAstoriaCampusSignTexture,
+  createBangaliyanaBannerTexture,
   createBharadewaBannerTexture,
   createBkashNagadSideBannerTexture,
   createBloomCoachingBannerTexture,
   createBlueMosaicTileTexture,
   createBoishakhiHotelBannerTexture,
   createBusStopSignTexture,
+  createCampusBlueBoardTexture,
   createCampusFenceMuralTexture,
   createCampusSignboard,
   createChaulerArothBannerTexture,
+  createCoachingPoleBoardTexture,
   createCobbleApronTexture,
   createCorrugatedTinTexture,
+  createCyclistBillboardTexture,
+  createDarkGoldNameplateTexture,
   createDarkLouverWallTexture,
   createDarkMarbleTexture,
   createDbblAgentBannerTexture,
   createDentalChamberBannerTexture,
+  createDiagonalMuralWallTexture,
   createExposedBrickConcreteTexture,
+  createFireUpBannerTexture,
   createFloralBldgValanceTexture,
   createFloralTinPatternTexture,
   createFloralWallTileTexture,
@@ -54,6 +61,7 @@ import {
   createJustSignTexture,
   createJustTopPlaqueTexture,
   createLabConcernBannerTexture,
+  createLandNoticeSignTexture,
   createLocalBusFrontMaskTexture,
   createLocalBusRearBodyTexture,
   createLocalBusRearGlassTexture,
@@ -71,9 +79,11 @@ import {
   createRoadsideGrassVergeTexture,
   createRocketValanceBannerTexture,
   createRuhulStoreBannerTexture,
+  createRuralAdBillboardTexture,
   createShamimHotelBannerTexture,
   createSheikhPhotostatBannerTexture,
   createShopFacadeBannerTexture,
+  createShopRentalRedSignTexture,
   createSkittoBannerTexture,
   createSpeedBumpSignTexture,
   createStripedAwningTexture,
@@ -4787,8 +4797,573 @@ function buildShadhinotaOppositeRow(grp: THREE.Group): void {
   );
   opp.add(endSection);
 
+  // -------------------------------------------------------------------------
+  // 29. EXTENDED SHADHINOTA SHOROK OPPOSITE STRETCH (opp -211 to -488, Parts 05-15)
+  // -------------------------------------------------------------------------
+  const orangeShutterMat = new THREE.MeshLambertMaterial({ color: 0xc2410c });
+  const royalBlueFrameMat = new THREE.MeshLambertMaterial({ color: 0x1d4ed8 });
+  const limeGreenWallMat = new THREE.MeshLambertMaterial({ color: 0x4ade80 });
+  const coralPinkTrimMat = new THREE.MeshLambertMaterial({ color: 0xfb7185 });
+  const paddyGoldMat = new THREE.MeshLambertMaterial({
+    color: 0xbca93d,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const paddyGreenMat = new THREE.MeshLambertMaterial({
+    color: 0x4d7c2b,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const paddyBundMat = new THREE.MeshLambertMaterial({ color: 0x7c6848 });
+  const whiteSandMat = new THREE.MeshLambertMaterial({ color: 0xe3dccb });
+  const redTowerMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
+  const whiteTowerMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+  const sandbagMat = new THREE.MeshLambertMaterial({ color: 0xd6b868 });
+  const rawCementExtMat = new THREE.MeshLambertMaterial({
+    map: createExposedBrickConcreteTexture(2, 3),
+  });
+  const groovedCreamExtMat = new THREE.MeshLambertMaterial({
+    map: createGroovedWhiteWallTexture(3, 4),
+  });
+  const extApronTileMat = new THREE.MeshLambertMaterial({
+    map: createTerrazzoMosaicApronTexture(3, 1),
+  });
+  const peachExtMat = new THREE.MeshLambertMaterial({ color: 0xd99b82 });
+  const extBambooMat = new THREE.MeshLambertMaterial({ color: 0x8a754c });
+  const autoGreenMat = new THREE.MeshLambertMaterial({ color: 0x15803d });
+  const autoYellowMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+  const sackWhiteMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+  const redPumpMat = new THREE.MeshLambertMaterial({ color: 0xb91c1c });
+
+  // 29A. ORANGE-SHUTTER STORE + 3-STORY LIME-GREEN & CORAL-PINK BUILDING (opp -215.5, Part 05-06)
+  const orangeShopGrp = new THREE.Group();
+  orangeShopGrp.position.set(-215.5, 0.24, shopBaseZ);
+  const osApron = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.1, 3.6), extApronTileMat);
+  osApron.position.set(0, 0.05, -4.4);
+  const osBox = new THREE.Mesh(new THREE.BoxGeometry(7.6, 3.05, 4.4), concreteMat);
+  osBox.position.set(0.2, 1.52, -0.6);
+  const osRoofSlab = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.24, 5.1), concreteMat);
+  osRoofSlab.position.set(0.2, 3.12, -0.8);
+  orangeShopGrp.add(osApron, osBox, osRoofSlab);
+  [1.8, -1.4].forEach((sx) => {
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(2.75, 2.45, 0.16), orangeShutterMat);
+    sh.position.set(sx, 1.25, -2.84);
+    orangeShopGrp.add(sh);
+  });
+  [3.35, 0.2, -2.95].forEach((px) => {
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.75, 0.24), royalBlueFrameMat);
+    pil.position.set(px, 1.38, -2.88);
+    orangeShopGrp.add(pil);
+  });
+  const osRentalSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.15, 1.15),
+    new THREE.MeshBasicMaterial({ map: createShopRentalRedSignTexture() })
+  );
+  osRentalSign.position.set(1.8, 1.82, -2.96);
+  osRentalSign.rotation.y = Math.PI;
+  orangeShopGrp.add(osRentalSign);
+  // Stack of feed/rice sacks beside right shutter
+  for (let s = 0; s < 4; s++) {
+    const sack = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.3, 0.56), sackWhiteMat);
+    sack.position.set(-3.45, 0.2 + s * 0.29, -3.15);
+    sack.rotation.y = (s % 2) * 0.14;
+    orangeShopGrp.add(sack);
+  }
+  // Behind: 3-story bright lime-green & coral-pink-trim building + brick stairhead
+  const limeBack = new THREE.Mesh(new THREE.BoxGeometry(9.6, 9.6, 5.8), limeGreenWallMat);
+  limeBack.position.set(-1.2, 4.8, 4.4);
+  orangeShopGrp.add(limeBack);
+  [3.2, 6.4, 9.5].forEach((by) => {
+    const band = new THREE.Mesh(new THREE.BoxGeometry(9.9, 0.34, 6.1), coralPinkTrimMat);
+    band.position.set(-1.2, by, 4.4);
+    orangeShopGrp.add(band);
+  });
+  [4.6, 7.8].forEach((wy) => {
+    [-3.6, 0, 3.2].forEach((wx) => {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.35, 0.18), blueGlassMat);
+      win.position.set(-1.2 + wx, wy, 1.44);
+      orangeShopGrp.add(win);
+    });
+  });
+  const limeStairHead = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.5, 3.2), brickMat);
+  limeStairHead.position.set(-2.4, 10.85, 4.6);
+  orangeShopGrp.add(limeStairHead);
+  opp.add(orangeShopGrp);
+
+  // 29B. UTILITY POLE WITH COACHING BOARDS & LADDER (opp -222.5, Part 05-06)
+  addPoleWithTransformers(-222.5, roadEdgeZ + 1.35, 17, true);
+  const coachBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(1.15, 1.45, 0.08),
+    new THREE.MeshBasicMaterial({ map: createCoachingPoleBoardTexture() })
+  );
+  coachBoard.position.set(-222.5, 3.35, roadEdgeZ + 1.02);
+  coachBoard.rotation.y = Math.PI;
+  const ladder = new THREE.Mesh(new THREE.BoxGeometry(0.48, 3.8, 0.1), woodMat);
+  ladder.position.set(-223.8, 1.85, roadEdgeZ + 2.5);
+  ladder.rotation.x = 0.26;
+  opp.add(coachBoard, ladder);
+
+  // 29C. "বাঙালিয়ানা" OPEN-FRONT TIN HOTEL & HAND WATER-PUMP (opp -229.0, Part 05-06)
+  const bangaGrp = new THREE.Group();
+  bangaGrp.position.set(-229.0, 0.24, shopBaseZ - 0.3);
+  const bgPlinth = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.28, 6.2), concreteMat);
+  bgPlinth.position.set(0, 0.14, -1.2);
+  const bgBackWall = new THREE.Mesh(new THREE.BoxGeometry(9.2, 3.1, 3.2), whiteFrameMat);
+  bgBackWall.position.set(0, 1.55, 1.3);
+  const bgVoid = new THREE.Mesh(new THREE.BoxGeometry(8.4, 2.65, 2.6), shopVoidMat);
+  bgVoid.position.set(0, 1.45, 0.2);
+  const bgTinRoof = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.12, 6.0), tinRoofSilverMat);
+  bgTinRoof.position.set(0, 2.92, -1.55);
+  bgTinRoof.rotation.x = 0.22;
+  const bgBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(7.6, 1.65),
+    new THREE.MeshBasicMaterial({ map: createBangaliyanaBannerTexture() })
+  );
+  bgBanner.position.set(0, 2.85, -4.42);
+  bgBanner.rotation.y = Math.PI;
+  const bgSideBoard = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.2, 0.95),
+    new THREE.MeshBasicMaterial({ map: createBangaliyanaBannerTexture(), side: THREE.DoubleSide })
+  );
+  bgSideBoard.position.set(4.5, 2.45, -3.9);
+  bgSideBoard.rotation.y = Math.PI * 0.5;
+  bangaGrp.add(bgPlinth, bgBackWall, bgVoid, bgTinRoof, bgBanner, bgSideBoard);
+  [-4.3, -1.4, 1.4, 4.3].forEach((px, idx) => {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6),
+      idx % 2 === 0 ? postBlueMat : postYellowMat
+    );
+    post.position.set(px, 1.3, -4.1);
+    bangaGrp.add(post);
+  });
+  // Kitchen table + 2 LPG cylinders + red hand tube-well + sapling
+  const prepTable = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.8, 0.9), woodMat);
+  prepTable.position.set(2.2, 0.54, -2.0);
+  [1.7, 2.5].forEach((cx) => {
+    const lpg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.22, 0.65, 8),
+      cx < 2 ? autoGreenMat : autoYellowMat
+    );
+    lpg.position.set(cx, 0.45, -2.1);
+    bangaGrp.add(lpg);
+  });
+  const pumpPad = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.14, 1.4), concreteMat);
+  pumpPad.position.set(-4.1, 0.07, -4.6);
+  const pumpPost = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.95, 8), redPumpMat);
+  pumpPost.position.set(-4.1, 0.55, -4.6);
+  const bgSapling = buildRoadsideBushMesh('sapling', 0.92, 33);
+  bgSapling.position.set(-5.8, 0, -4.3);
+  bangaGrp.add(prepTable, pumpPad, pumpPost, bgSapling);
+  opp.add(bangaGrp);
+
+  // 29D. OPEN GOLDEN-GREEN PADDY GAP + SLANTED GUY-WIRE POLE (opp -235 to -251, Part 07)
+  const paddyGap1 = new THREE.Mesh(new THREE.PlaneGeometry(18.5, 34), paddyGoldMat);
+  paddyGap1.rotation.x = -Math.PI / 2;
+  paddyGap1.position.set(-243.5, 0.255, roadEdgeZ + 20.5);
+  const paddyGap1Inner = new THREE.Mesh(new THREE.PlaneGeometry(14.0, 14), paddyGreenMat);
+  paddyGap1Inner.rotation.x = -Math.PI / 2;
+  paddyGap1Inner.position.set(-243.5, 0.265, roadEdgeZ + 12.5);
+  const guyPole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 4.4, 6), woodMat);
+  guyPole.position.set(-242.0, 2.2, roadEdgeZ + 2.4);
+  guyPole.rotation.z = -0.28;
+  const gapBush1 = buildRoadsideBushMesh('wild', 1.15, 36);
+  gapBush1.position.set(-240.0, 0.24, roadEdgeZ + 2.0);
+  const gapSapling = buildRoadsideBushMesh('sapling', 1.28, 37);
+  gapSapling.position.set(-246.5, 0.24, roadEdgeZ + 2.2);
+  opp.add(paddyGap1, paddyGap1Inner, guyPole, gapBush1, gapSapling);
+
+  // 29E. WHITE SAND MOUND + 1F SHOP & SANDBAGS + 2F TELECOM TOWER & CYCLIST BILLBOARD (opp -253 to -272, Part 07-08)
+  const sandHeap = new THREE.Group();
+  sandHeap.position.set(-253.8, 0.24, roadEdgeZ + 1.85);
+  const sandBase = new THREE.Mesh(new THREE.ConeGeometry(2.1, 1.05, 9), whiteSandMat);
+  sandBase.position.y = 0.5;
+  const sandLobe = new THREE.Mesh(new THREE.ConeGeometry(1.3, 0.72, 8), whiteSandMat);
+  sandLobe.position.set(1.1, 0.34, 0.25);
+  sandHeap.add(sandBase, sandLobe);
+  opp.add(sandHeap);
+
+  const whiteComplex = new THREE.Group();
+  whiteComplex.position.set(-264.5, 0.24, shopBaseZ);
+  // Left (+X) 1F tin-veranda shop + sandbags
+  const wcStall = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.8, 4.2), whiteTowerMat);
+  wcStall.position.set(4.8, 1.4, 0.4);
+  const wcStallRoof = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.12, 6.2), tinRoofSilverMat);
+  wcStallRoof.position.set(4.8, 2.95, -0.7);
+  wcStallRoof.rotation.x = 0.2;
+  const wcStallSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.4, 0.95),
+    new THREE.MeshBasicMaterial({
+      map: createShopFacadeBannerTexture('সুস্বাদু নাস্তা ও চা', 'যবিপ্রবি রোড', '#15803d', '#fef08a', '#eab308'),
+    })
+  );
+  wcStallSign.position.set(4.2, 2.85, -3.7);
+  wcStallSign.rotation.y = Math.PI;
+  const wcTank = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.1, 10), autoGreenMat);
+  wcTank.position.set(5.4, 3.55, 0.8);
+  whiteComplex.add(wcStall, wcStallRoof, wcStallSign, wcTank);
+  // 5 yellow sandbags along front edge
+  for (let sb = 0; sb < 5; sb++) {
+    const bag = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.62, 0.34), sandbagMat);
+    bag.position.set(1.4 - sb * 0.48, 0.31, -3.8);
+    bag.rotation.z = ((sb % 3) - 1) * 0.08;
+    whiteComplex.add(bag);
+  }
+  // Right (-X) 2-story white building + rooftop cyclist billboard + tall red/white telecom tower
+  const wc2F = new THREE.Mesh(new THREE.BoxGeometry(9.4, 6.4, 6.0), whiteTowerMat);
+  wc2F.position.set(-3.2, 3.2, 0);
+  whiteComplex.add(wc2F);
+  [1.7, 4.7].forEach((wy) => {
+    [-6.0, -3.2, -0.4].forEach((wx) => {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.25, 0.16), darkGrilleMat);
+      win.position.set(wx, wy, -3.02);
+      whiteComplex.add(win);
+    });
+  });
+  const bbCyclist = new THREE.Mesh(
+    new THREE.BoxGeometry(7.2, 4.6, 0.18),
+    new THREE.MeshBasicMaterial({ map: createCyclistBillboardTexture() })
+  );
+  bbCyclist.position.set(-3.4, 9.2, -1.6);
+  bbCyclist.rotation.y = Math.PI + 0.18;
+  [-5.6, -1.2].forEach((lx) => {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.8, 6), darkGrilleMat);
+    leg.position.set(lx, 7.6, -1.6);
+    whiteComplex.add(leg);
+  });
+  whiteComplex.add(bbCyclist);
+  // Tall red-and-white 4-legged lattice telecom tower on roof
+  const towerGrp = new THREE.Group();
+  towerGrp.position.set(-2.6, 6.4, 1.4);
+  for (let seg = 0; seg < 6; seg++) {
+    const y0 = seg * 2.2;
+    const w0 = 1.25 - seg * 0.14;
+    const w1 = 1.25 - (seg + 1) * 0.14;
+    const mat = seg % 2 === 0 ? redTowerMat : whiteTowerMat;
+    [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ].forEach(([sx, sz]) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 2.25, 6), mat);
+      post.position.set(sx * ((w0 + w1) * 0.5), y0 + 1.1, sz * ((w0 + w1) * 0.5));
+      towerGrp.add(post);
+    });
+    const ring = new THREE.Mesh(new THREE.BoxGeometry(w0 * 2.05, 0.07, w0 * 2.05), mat);
+    ring.position.y = y0 + 2.15;
+    towerGrp.add(ring);
+  }
+  const antDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.1, 8), whiteTowerMat);
+  antDrum.position.set(0, 12.6, 0.5);
+  towerGrp.add(antDrum);
+  whiteComplex.add(towerGrp);
+  opp.add(whiteComplex);
+
+  // 29F. RED BRICK RETAINING WALL + 3-STORY "FIRE UP!" BUILDING + AUTO-RICKSHAW (opp -278.5, Part 08)
+  const fireUpGrp = new THREE.Group();
+  fireUpGrp.position.set(-278.5, 0.24, shopBaseZ);
+  const lowRetainWall = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.15, 0.35), brickMat);
+  lowRetainWall.position.set(6.8, 0.58, -3.9);
+  const fuBrickPile = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.95, 1.2), brickMat);
+  fuBrickPile.position.set(7.6, 0.48, -4.6);
+  const fuBody = new THREE.Mesh(new THREE.BoxGeometry(9.8, 9.6, 6.2), rawCementExtMat);
+  fuBody.position.set(0, 4.8, 0);
+  const fuBrickRight = new THREE.Mesh(new THREE.BoxGeometry(3.4, 9.6, 6.32), brickMat);
+  fuBrickRight.position.set(-3.2, 4.8, -0.05);
+  fireUpGrp.add(lowRetainWall, fuBrickPile, fuBody, fuBrickRight);
+  [3.2, 6.4, 9.5].forEach((sy) => {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.28, 1.15), concreteMat);
+    slab.position.set(1.5, sy, -3.55);
+    fireUpGrp.add(slab);
+  });
+  [4.6, 7.8].forEach((by) => {
+    const voidBox = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.2, 0.16), shopVoidMat);
+    voidBox.position.set(1.5, by, -3.14);
+    fireUpGrp.add(voidBox);
+    for (let gy = -0.85; gy <= 0.86; gy += 0.24) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.04, 0.05), steelGrilleMat);
+      slat.position.set(1.5, by + gy, -3.98);
+      fireUpGrp.add(slat);
+    }
+  });
+  // Rooftop red-backed billboard
+  const fuRoofBillboard = new THREE.Mesh(new THREE.BoxGeometry(7.8, 3.8, 0.18), redTowerMat);
+  fuRoofBillboard.position.set(0.6, 11.6, -2.2);
+  fireUpGrp.add(fuRoofBillboard);
+  // Ground floor blue shutters + tin awning + bold "FIRE UP!" black fascia
+  [0.2, 2.8].forEach((sx) => {
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.45, 0.18), royalBlueFrameMat);
+    sh.position.set(sx, 1.25, -3.12);
+    fireUpGrp.add(sh);
+  });
+  const fuAwning = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.1, 2.4), tinRoofSilverMat);
+  fuAwning.position.set(0.6, 2.65, -4.1);
+  fuAwning.rotation.x = 0.22;
+  const fuBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.2, 1.45),
+    new THREE.MeshBasicMaterial({ map: createFireUpBannerTexture() })
+  );
+  fuBanner.position.set(1.4, 2.95, -5.22);
+  fuBanner.rotation.y = Math.PI;
+  // Parked green-yellow auto-rickshaw in front
+  const parkedAuto = new THREE.Group();
+  parkedAuto.position.set(1.2, 0, -5.85);
+  parkedAuto.rotation.y = Math.PI * 0.42;
+  const paHull = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.72, 2.1), autoYellowMat);
+  paHull.position.y = 0.62;
+  const paHood = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.92, 1.65), autoGreenMat);
+  paHood.position.set(0, 1.38, -0.15);
+  parkedAuto.add(paHull, paHood);
+  fireUpGrp.add(fuAwning, fuBanner, parkedAuto);
+  opp.add(fireUpGrp);
+  addPoleWithTransformers(-274.2, roadEdgeZ + 1.3, 21, true);
+
+  // 29G. NEAT BRICK STACK + WIDE PADDY FIELD + BANANA GROVE (opp -288 to -315, Part 09-10)
+  const neatBrickStack = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.28, 1.35), brickMat);
+  neatBrickStack.position.set(-288.8, 0.24 + 0.64, roadEdgeZ + 1.45);
+  const paddyGap2 = new THREE.Mesh(new THREE.PlaneGeometry(28.0, 36), paddyGoldMat);
+  paddyGap2.rotation.x = -Math.PI / 2;
+  paddyGap2.position.set(-303.5, 0.255, roadEdgeZ + 21.5);
+  const paddyGap2Bund = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.16, 30), paddyBundMat);
+  paddyGap2Bund.position.set(-302.0, 0.28, roadEdgeZ + 19.0);
+  const gap2Banana1 = buildRoadsideBushMesh('banana_taro', 1.25, 41);
+  gap2Banana1.position.set(-298.0, 0.24, roadEdgeZ + 5.5);
+  const gap2Banana2 = buildRoadsideBushMesh('banana_taro', 1.1, 42);
+  gap2Banana2.position.set(-306.0, 0.24, roadEdgeZ + 7.2);
+  const distantFrame1 = new THREE.Mesh(new THREE.BoxGeometry(11.5, 11.2, 7.5), cementMat);
+  distantFrame1.position.set(-308.0, 0.24 + 5.6, roadEdgeZ + 32.0);
+  opp.add(neatBrickStack, paddyGap2, paddyGap2Bund, gap2Banana1, gap2Banana2, distantFrame1);
+
+  // 29H. 4-STORY UNFINISHED CORNER BUILDING W/ BLUE GLASS & ROOFTOP BILLBOARD (opp -321.5, Part 10)
+  const unfin4F = new THREE.Group();
+  unfin4F.position.set(-321.5, 0.24, shopBaseZ);
+  const u4Main = new THREE.Mesh(new THREE.BoxGeometry(10.8, 12.6, 6.4), rawCementExtMat);
+  u4Main.position.set(0, 6.3, 0);
+  unfin4F.add(u4Main);
+  for (let fl = 0; fl < 4; fl++) {
+    const fy = fl * 3.1 + 1.7;
+    [-3.4, 0, 3.4].forEach((wx) => {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.55, 0.18), blueGlassMat);
+      win.position.set(wx, fy, -3.22);
+      unfin4F.add(win);
+    });
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.26, 6.7), concreteMat);
+    slab.position.set(0, (fl + 1) * 3.1, 0);
+    unfin4F.add(slab);
+  }
+  // Unfinished 1-story concrete annex extending toward front-left
+  const u4Annex = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.0, 3.8), cementMat);
+  u4Annex.position.set(-2.2, 1.5, -4.4);
+  const u4AnnexCutout = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.9, 0.3), shopVoidMat);
+  u4AnnexCutout.position.set(-2.2, 1.25, -6.22);
+  const u4Bricks = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.9, 1.1), brickMat);
+  u4Bricks.position.set(4.2, 0.45, -4.6);
+  const u4Billboard = new THREE.Mesh(
+    new THREE.BoxGeometry(8.8, 4.2, 0.18),
+    new THREE.MeshBasicMaterial({ map: createRuralAdBillboardTexture() })
+  );
+  u4Billboard.position.set(0, 14.9, -2.0);
+  u4Billboard.rotation.y = Math.PI;
+  unfin4F.add(u4Annex, u4AnnexCutout, u4Bricks, u4Billboard);
+  opp.add(unfin4F);
+
+  // 29I. WIDE GOLDEN PADDY + NOTICE SIGNBOARD + PALM CLUSTER + SPEED-BUMP POLE (opp -329 to -372, Part 10-12)
+  const paddyGap3 = new THREE.Mesh(new THREE.PlaneGeometry(46.0, 38), paddyGoldMat);
+  paddyGap3.rotation.x = -Math.PI / 2;
+  paddyGap3.position.set(-350.0, 0.255, roadEdgeZ + 22.0);
+  opp.add(paddyGap3);
+
+  // Twin-post white land/project notice board (Part 12)
+  const noticeGrp = new THREE.Group();
+  noticeGrp.position.set(-345.0, 0.24, roadEdgeZ + 2.6);
+  [-1.25, 1.25].forEach((px) => {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.5, 0.14), darkGrilleMat);
+    post.position.set(px, 1.25, 0);
+    noticeGrp.add(post);
+  });
+  const noticeFace = new THREE.Mesh(
+    new THREE.BoxGeometry(2.8, 1.55, 0.1),
+    new THREE.MeshBasicMaterial({ map: createLandNoticeSignTexture('white') })
+  );
+  noticeFace.position.y = 1.95;
+  noticeFace.rotation.y = Math.PI - 0.15;
+  noticeGrp.add(noticeFace);
+  opp.add(noticeGrp);
+
+  // Palm cluster & raintree saplings along shoulder
+  [-353.5, -356.2, -359.0].forEach((px, idx) => {
+    const palm = buildBangladeshiTreeMesh('palm', 1.05 + idx * 0.08);
+    palm.position.set(px, 0.24, roadEdgeZ + 4.8 + (idx % 2) * 1.8);
+    opp.add(palm);
+  });
+  [-338.0, -350.0, -361.5, -367.5].forEach((sx, idx) => {
+    const sap = buildRoadsideBushMesh('sapling', 1.15 + (idx % 2) * 0.18, 50 + idx);
+    sap.position.set(sx, 0.24, roadEdgeZ + 2.0);
+    opp.add(sap);
+  });
+  const distantFrame2 = new THREE.Mesh(new THREE.BoxGeometry(14.5, 14.2, 8.2), rawCementExtMat);
+  distantFrame2.position.set(-362.0, 0.24 + 7.1, roadEdgeZ + 34.0);
+  opp.add(distantFrame2);
+
+  // Black-and-white striped speed-bump warning pole (opp -364, Part 12)
+  const sbPostOpp1 = new THREE.Group();
+  sbPostOpp1.position.set(-364.5, 0.24, roadEdgeZ + 1.45);
+  for (let i = 0; i < 6; i++) {
+    const seg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.05, 0.34, 8),
+      i % 2 === 0 ? whiteFrameMat : darkGrilleMat
+    );
+    seg.position.y = 0.17 + i * 0.34;
+    sbPostOpp1.add(seg);
+  }
+  const sbSign1 = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.72, 0.72),
+    new THREE.MeshBasicMaterial({
+      map: createSpeedBumpSignTexture(),
+      transparent: true,
+      alphaTest: 0.12,
+      side: THREE.DoubleSide,
+    })
+  );
+  sbSign1.position.set(0, 2.32, -0.06);
+  sbSign1.rotation.y = Math.PI;
+  sbPostOpp1.add(sbSign1);
+  opp.add(sbPostOpp1);
+
+  // 29J. 4-STORY CREAM "ABDULLAH TOWER" STYLE BUILDING W/ VERTICAL BLUE STRIPE & PORTICO (opp -384.0, Part 13)
+  const landSaleSign = new THREE.Group();
+  landSaleSign.position.set(-375.5, 0.24, roadEdgeZ + 3.2);
+  const lsBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(1.9, 1.1, 0.08),
+    new THREE.MeshBasicMaterial({ map: createLandNoticeSignTexture('black') })
+  );
+  lsBoard.position.y = 1.45;
+  lsBoard.rotation.y = Math.PI - 0.2;
+  const lsPost = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.4, 6), darkGrilleMat);
+  lsPost.position.y = 0.7;
+  landSaleSign.add(lsBoard, lsPost);
+  opp.add(landSaleSign);
+
+  const abdullahGrp = new THREE.Group();
+  abdullahGrp.position.set(-384.5, 0.24, shopBaseZ + 2.2);
+  const abBody = new THREE.Mesh(new THREE.BoxGeometry(12.2, 12.6, 6.8), creamMat);
+  abBody.position.set(0, 6.3, 0);
+  const abPeachBand1 = new THREE.Mesh(new THREE.BoxGeometry(12.35, 1.4, 6.95), peachExtMat);
+  abPeachBand1.position.set(0, 4.1, 0);
+  const abPeachBand2 = abPeachBand1.clone();
+  abPeachBand2.position.y = 10.1;
+  const abBlueStripe = new THREE.Mesh(new THREE.BoxGeometry(2.35, 12.5, 0.22), royalBlueFrameMat);
+  abBlueStripe.position.set(0, 6.25, -3.45);
+  // Concrete entry portico on twin square columns
+  const abPorticoSlab = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.42, 3.6), concreteMat);
+  abPorticoSlab.position.set(0, 3.05, -5.0);
+  [-2.35, 2.35].forEach((px) => {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.0, 0.45), whiteFrameMat);
+    col.position.set(px, 1.5, -6.4);
+    abdullahGrp.add(col);
+  });
+  const abPorticoWall = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.8, 2.4), creamMat);
+  abPorticoWall.position.set(0.4, 1.4, -4.4);
+  for (let fl = 1; fl <= 3; fl++) {
+    const wy = fl * 3.1 + 1.45;
+    [-3.8, 3.8].forEach((wx) => {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.55, 0.18), shopVoidMat);
+      win.position.set(wx, wy, -3.44);
+      abdullahGrp.add(win);
+    });
+  }
+  abdullahGrp.add(abBody, abPeachBand1, abPeachBand2, abBlueStripe, abPorticoSlab, abPorticoWall);
+  opp.add(abdullahGrp);
+
+  // 29K. RUBBLE PILE + UTILITY POLE + BAMBOO/TIN TEA SHED (opp -398 to -428, Part 13-14)
+  const rubbleHeap = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.65, 1.6), brickMat);
+  rubbleHeap.position.set(-396.5, 0.24 + 0.32, roadEdgeZ + 1.5);
+  addPoleWithTransformers(-399.5, roadEdgeZ + 1.3, 25, false);
+
+  const bambooShed = new THREE.Group();
+  bambooShed.position.set(-407.0, 0.24, shopBaseZ - 0.8);
+  const bsWall = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.2, 3.6), extBambooMat);
+  bsWall.position.set(0, 1.1, 0.4);
+  const bsRoof = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.1, 5.2), rustedTinMat);
+  bsRoof.position.set(0, 2.45, -0.3);
+  bsRoof.rotation.x = 0.22;
+  const bsBench = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.48, 0.55), woodMat);
+  bsBench.position.set(0, 0.24, -2.5);
+  const bsTreeL = buildBangladeshiTreeMesh('raintree', 0.92);
+  bsTreeL.position.set(3.8, 0, -2.2);
+  const bsTreeR = buildBangladeshiTreeMesh('raintree', 0.88);
+  bsTreeR.position.set(-3.8, 0, -2.0);
+  bambooShed.add(bsWall, bsRoof, bsBench, bsTreeL, bsTreeR);
+  opp.add(bambooShed);
+
+  const bambooFenceMid = new THREE.Mesh(new THREE.BoxGeometry(16.0, 1.25, 0.16), extBambooMat);
+  bambooFenceMid.position.set(-420.5, 0.24 + 0.62, roadEdgeZ + 3.2);
+  opp.add(bambooFenceMid);
+
+  // 29L. SPEED-BUMP POLE + LOW BRICK/GREY-SHUTTER SHOP + OPEN PLOT + END TEA STALL (opp -438 to -488, Part 15)
+  const sbPostOpp2 = sbPostOpp1.clone();
+  sbPostOpp2.position.set(-438.5, 0.24, roadEdgeZ + 1.45);
+  opp.add(sbPostOpp2);
+
+  const closedBrickShop = new THREE.Group();
+  closedBrickShop.position.set(-444.5, 0.24, shopBaseZ - 0.6);
+  const cbsWall = new THREE.Mesh(new THREE.BoxGeometry(8.2, 3.1, 4.4), brickMat);
+  cbsWall.position.set(0, 1.55, 0.4);
+  [-1.9, 1.9].forEach((sx) => {
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.35, 0.16), greyShutterMat);
+    sh.position.set(sx, 1.18, -1.84);
+    closedBrickShop.add(sh);
+  });
+  const cbsSlab = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.24, 4.7), concreteMat);
+  cbsSlab.position.set(0, 3.15, 0.4);
+  closedBrickShop.add(cbsWall, cbsSlab);
+  opp.add(closedBrickShop);
+
+  const plotFenceEnd = new THREE.Mesh(new THREE.BoxGeometry(16.5, 1.25, 0.16), extBambooMat);
+  plotFenceEnd.position.set(-458.5, 0.24 + 0.62, roadEdgeZ + 3.2);
+  const endSapling1 = buildRoadsideBushMesh('sapling', 1.1, 61);
+  endSapling1.position.set(-453.0, 0.24, roadEdgeZ + 1.8);
+  const endSapling2 = buildRoadsideBushMesh('sapling', 1.15, 62);
+  endSapling2.position.set(-462.5, 0.24, roadEdgeZ + 1.8);
+  const endDistantBldg = new THREE.Mesh(new THREE.BoxGeometry(14.0, 13.5, 7.6), cementMat);
+  endDistantBldg.position.set(-460.0, 0.24 + 6.75, roadEdgeZ + 24.0);
+  opp.add(plotFenceEnd, endSapling1, endSapling2, endDistantBldg);
+
+  addPoleWithTransformers(-471.0, roadEdgeZ + 1.35, 29, true);
+  const endTeaStall = new THREE.Group();
+  endTeaStall.position.set(-478.0, 0.24, shopBaseZ - 0.8);
+  const etsBody = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.5, 3.8), tinBlueWallMat);
+  etsBody.position.set(0, 1.25, 0.5);
+  const etsRoof = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.12, 5.4), tinRoofSilverMat);
+  etsRoof.position.set(0, 2.75, -0.3);
+  etsRoof.rotation.x = 0.2;
+  const etsBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(6.4, 1.1),
+    new THREE.MeshBasicMaterial({ map: createTelecomBannerTexture('airtel') })
+  );
+  etsBanner.position.set(0, 2.65, -2.95);
+  etsBanner.rotation.y = Math.PI;
+  const etsSnacks = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.5, 1.45),
+    new THREE.MeshBasicMaterial({ map: createHangingSnacksTexture(), transparent: true })
+  );
+  etsSnacks.position.set(1.2, 1.4, -2.75);
+  etsSnacks.rotation.y = Math.PI;
+  endTeaStall.add(etsBody, etsRoof, etsBanner, etsSnacks);
+  opp.add(endTeaStall);
+
+  const oppEndTree = buildBangladeshiTreeMesh('raintree', 1.32);
+  oppEndTree.position.set(-486.0, 0.24, roadEdgeZ + 4.0);
+  opp.add(oppEndTree);
+
   // Add subtle warm sidewalk light spill pools in front of active evening shops along Shadhinota Shorok
-  [28.5, 44.0, 60.1, 75.3, 95.8, 104.3, 143.6, 185.0, -33.8, -44.2, -55.8, -69.5, -95.0].forEach((sx) => {
+  [
+    28.5, 44.0, 60.1, 75.3, 95.8, 104.3, 143.6, 185.0,
+    -33.8, -44.2, -55.8, -69.5, -95.0,
+    -215.5, -229.0, -261.0, -278.5, -407.0, -478.0,
+  ].forEach((sx) => {
     const spill = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 5.2), _shopLightPoolMat);
     spill.rotation.x = -Math.PI / 2;
     spill.position.set(sx, 0.05, roadEdgeZ + 2.2);
@@ -5280,15 +5855,61 @@ export function buildJustUniversityGate(
   waitShed.add(wsRoof, wsBanner);
   grp.add(waitShed);
 
-  // A8. SIDE-GATE DRIVEWAY GAP (-202 to -214) & YELLOW-BRICK 4-STORY WING (-214 to -252, 03:42-03:45)
-  addBrickFenceSpan(-252, -214);
-  addCampusVergeGrassStrip(-252, -214, 1.85, 2.45);
+  const eastIronMat = new THREE.MeshLambertMaterial({ color: 0x1f2937 });
+  const eastPoleConcreteMat = new THREE.MeshLambertMaterial({ color: 0xb8bec6 });
+  const eastWireMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
+
+  const addCampusConcretePole = (px: number, pz: number, seed: number) => {
+    const p = new THREE.Group();
+    p.position.set(px, -0.1, pz);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 7.8, 8), eastPoleConcreteMat);
+    pole.position.y = 3.9;
+    const poster = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.158, 0.174, 2.1, 8),
+      new THREE.MeshLambertMaterial({ map: createPolePosterWrapTexture(seed) })
+    );
+    poster.position.y = 1.65;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.08), eastIronMat);
+    arm.position.y = 6.9;
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.028, 5, 10), eastWireMat);
+    coil.position.set(0, 4.9, 0.14);
+    p.add(pole, poster, arm, coil);
+    grp.add(p);
+  };
+
+  // A8. GREEN CAMPUS GATE (-202 to -214) & 4-STORY CREAM ACADEMIC WING (-214 to -262, Parts 06-10)
+  const campusGreenGateMat = new THREE.MeshLambertMaterial({ color: 0x15803d });
+  const campusGuardMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+  const gatePierL = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.55, 0.75), brickMat);
+  gatePierL.position.set(-202.8, 1.25, 0.55);
+  const gatePierR = gatePierL.clone();
+  gatePierR.position.x = -213.2;
+  const greenGateLeafL = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.05, 0.14), campusGreenGateMat);
+  greenGateLeafL.position.set(-205.5, 1.05, 0.55);
+  const greenGateLeafR = greenGateLeafL.clone();
+  greenGateLeafR.position.x = -210.5;
+  const gateGuardCabin = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.8, 2.6), campusGuardMat);
+  gateGuardCabin.position.set(-204.6, 1.4, -1.6);
+  const campusBlueBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(2.1, 1.25, 0.08),
+    new THREE.MeshBasicMaterial({ map: createCampusBlueBoardTexture() })
+  );
+  campusBlueBoard.position.set(-206.0, 2.45, 1.75);
+  const cbPostL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6), fenceBaseMat);
+  cbPostL.position.set(-206.8, 1.15, 1.75);
+  const cbPostR = cbPostL.clone();
+  cbPostR.position.x = -205.2;
+  grp.add(gatePierL, gatePierR, greenGateLeafL, greenGateLeafR, gateGuardCabin, campusBlueBoard, cbPostL, cbPostR);
+
+  addBrickFenceSpan(-262, -214);
+  addCampusVergeGrassStrip(-262, -214, 1.85, 2.45);
   const a8Foliage: Array<[number, 'wild' | 'flowering' | 'sapling', number]> = [
     [-216.5, 'sapling', 0.92],
     [-224.2, 'wild', 1.05],
     [-232.0, 'flowering', 0.95],
     [-240.5, 'wild', 1.08],
-    [-248.5, 'wild', 1.0],
+    [-250.5, 'wild', 1.04],
+    [-258.5, 'sapling', 1.12],
   ];
   a8Foliage.forEach(([fx, fKind, fScale], idx) => {
     const fMesh = buildRoadsideBushMesh(fKind, fScale, 72 + idx);
@@ -5297,7 +5918,7 @@ export function buildJustUniversityGate(
   });
 
   // Scatter 3D wild grass tuft clusters along the campus boundary grass verge for crisp silhouette relief
-  for (let gx = -42; gx >= -250; gx -= 8.5) {
+  for (let gx = -42; gx >= -428; gx -= 8.5) {
     if (gx > -186.5 && gx < -177.5) continue;
     if (gx > -214 && gx < -202) continue;
     const tuft = buildGrassTuftCluster(0.95 + (Math.abs(gx) % 3) * 0.14, Math.abs(Math.round(gx)));
@@ -5305,22 +5926,256 @@ export function buildJustUniversityGate(
     grp.add(tuft);
   }
 
-  const yellowBrickWing = new THREE.Group();
-  yellowBrickWing.position.set(-232.0, 0.24, -8.8);
-  const ybMat = new THREE.MeshLambertMaterial({ color: 0xd4a96a });
-  const ybBody = new THREE.Mesh(new THREE.BoxGeometry(34, 13.8, 12.0), ybMat);
-  ybBody.position.y = 6.9;
-  const ybRoof = new THREE.Mesh(new THREE.BoxGeometry(34.8, 0.45, 12.6), blueTinMat);
-  ybRoof.position.y = 14.0;
-  yellowBrickWing.add(ybBody, ybRoof);
+  // 4-story cream/off-white academic/hall wing with projecting balcony bay & brown frames (Part 09-10)
+  const creamHallWing = new THREE.Group();
+  creamHallWing.position.set(-237.0, 0.16, -9.8);
+  const chWallMat = new THREE.MeshLambertMaterial({ color: 0xe6dfd3 });
+  const chTrimMat = new THREE.MeshLambertMaterial({ color: 0xc8bfb0 });
+  const chBody = new THREE.Mesh(new THREE.BoxGeometry(34, 13.6, 12.2), chWallMat);
+  chBody.position.y = 6.8;
+  const chPortico = new THREE.Mesh(new THREE.BoxGeometry(8.5, 13.8, 13.6), chWallMat);
+  chPortico.position.set(10.5, 6.9, 0.5);
+  creamHallWing.add(chBody, chPortico);
   for (let fl = 0; fl < 4; fl++) {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(34.6, 0.32, 12.8), chTrimMat);
+    slab.position.y = fl * 3.3 + 3.3;
+    creamHallWing.add(slab);
     for (let wx = -13; wx <= 13; wx += 4.3) {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.7, 0.24), pickBuildingWindowMat());
-      win.position.set(wx, fl * 3.1 + 2.0, 6.08);
-      yellowBrickWing.add(win);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.65, 0.24), pickBuildingWindowMat());
+      win.position.set(wx, fl * 3.3 + 1.85, 6.18);
+      creamHallWing.add(win);
     }
   }
-  grp.add(yellowBrickWing);
+  grp.add(creamHallWing);
+  [-219, -231, -245, -257].forEach((tx, idx) => {
+    const rt = buildBangladeshiTreeMesh(idx % 2 === 0 ? 'raintree' : 'krishnochura', 1.28);
+    rt.position.set(tx, -0.05, -2.0);
+    grp.add(rt);
+  });
+
+  // A9. SHADED BRICK-PIER CAMPUS FENCE + BRICK GATEHOUSE & TOWER (-262 to -335, Part 11)
+  addBrickFenceSpan(-335, -262);
+  addCampusVergeGrassStrip(-335, -262, 1.85, 2.55);
+  [-268, -280, -294, -308, -322].forEach((tx, idx) => {
+    const rt = buildBangladeshiTreeMesh(idx % 3 === 1 ? 'krishnochura' : 'raintree', 1.38);
+    rt.position.set(tx, -0.05, -1.6);
+    grp.add(rt);
+  });
+  const archGatehouse = new THREE.Group();
+  archGatehouse.position.set(-312, 0.1, -6.5);
+  const agBody = new THREE.Mesh(new THREE.BoxGeometry(10.5, 4.4, 4.6), brickMat);
+  agBody.position.y = 2.2;
+  const agVoid = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.0, 4.8), darkVoidMat);
+  agVoid.position.set(0, 1.5, 0);
+  const agCanopy = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.34, 5.4), whiteConcrete);
+  agCanopy.position.y = 4.55;
+  archGatehouse.add(agBody, agVoid, agCanopy);
+  grp.add(archGatehouse);
+
+  const bg6FTower = new THREE.Mesh(new THREE.BoxGeometry(28, 19.2, 11.5), chWallMat);
+  bg6FTower.position.set(-314, 9.6, -24.5);
+  const bg6FBand = new THREE.Mesh(new THREE.BoxGeometry(11.5, 19.3, 12.1), triTerracottaMat);
+  bg6FBand.position.set(-314, 9.65, -24.4);
+  grp.add(bg6FTower, bg6FBand);
+
+  // A10. PAINTED COLORFUL DIAGONAL-STRIPE CAMPUS MURAL WALL (-335 to -385, Part 12)
+  addBrickFenceSpan(-385, -335);
+  addCampusVergeGrassStrip(-385, -335, 1.85, 2.5);
+  const diagMuralMat = new THREE.MeshBasicMaterial({ map: createDiagonalMuralWallTexture() });
+  const diagMuralWall = new THREE.Mesh(new THREE.BoxGeometry(49.2, 1.55, 0.42), diagMuralMat);
+  diagMuralWall.position.set(-360.0, 0.92, 0.56);
+  grp.add(diagMuralWall);
+  [-340, -352, -365, -378].forEach((tx) => {
+    const rt = buildBangladeshiTreeMesh('raintree', 1.46);
+    rt.position.set(tx, -0.05, -1.2);
+    grp.add(rt);
+  });
+
+  // A11. BRICK-PIER FENCE (-385 to -430) & TALL TEAL SLIDING CAMPUS GATE + SHADED AVENUE (-430 to -442, Part 13-14)
+  addBrickFenceSpan(-430, -385);
+  addCampusVergeGrassStrip(-430, -385, 1.85, 2.5);
+  [-392, -404, -416, -426].forEach((tx, idx) => {
+    const rt = buildBangladeshiTreeMesh(idx % 2 === 0 ? 'raintree' : 'krishnochura', 1.4);
+    rt.position.set(tx, -0.05, -1.4);
+    grp.add(rt);
+  });
+
+  const tealCampusGateMat = new THREE.MeshLambertMaterial({ color: 0x2f8f83 });
+  const tgPierL = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.8, 0.85), brickMat);
+  tgPierL.position.set(-430.5, 1.4, 0.55);
+  const tgPierR = tgPierL.clone();
+  tgPierR.position.x = -442.5;
+  const tgLeafL = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.35, 0.16), tealCampusGateMat);
+  tgLeafL.position.set(-433.6, 1.2, 0.55);
+  const tgLeafR = tgLeafL.clone();
+  tgLeafR.position.x = -439.4;
+  const tgAveRoad = new THREE.Mesh(
+    new THREE.PlaneGeometry(8.8, 44.0),
+    new THREE.MeshLambertMaterial({ color: 0x94a3b8 })
+  );
+  tgAveRoad.rotation.x = -Math.PI / 2;
+  tgAveRoad.position.set(-436.5, -0.04, -21.5);
+  grp.add(tgPierL, tgPierR, tgLeafL, tgLeafR, tgAveRoad);
+  [-8, -18, -28, -38].forEach((az) => {
+    const tL = buildBangladeshiTreeMesh('raintree', 1.25);
+    tL.position.set(-430.5, -0.05, az);
+    const tR = buildBangladeshiTreeMesh('raintree', 1.25);
+    tR.position.set(-442.5, -0.05, az);
+    grp.add(tL, tR);
+  });
+
+  // A12. RED GUARD BOOTH + 4-STORY SLATE BUILDING + 2-STORY ORANGE SHUTTERS + 5-STORY AIRTEL CORNER (-443 to -510, Part 14-15)
+  const slateWallMat = new THREE.MeshLambertMaterial({ color: 0x64748b });
+  const pinkWindowTrimMat = new THREE.MeshLambertMaterial({ color: 0xf472b6 });
+  const tealWallSwMat = new THREE.MeshLambertMaterial({ color: 0x0e7490 });
+  const swOrangeShutterMat = new THREE.MeshLambertMaterial({ color: 0xc2410c });
+  const swTinMat = new THREE.MeshLambertMaterial({
+    map: createCorrugatedTinTexture('#b8c0c8', '#64748b', 5, 2),
+  });
+  const swYellowMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+  const swBlueMat = new THREE.MeshLambertMaterial({ color: 0x0284c7 });
+  const swBlueGlassMat = new THREE.MeshLambertMaterial({ color: 0x1d4ed8 });
+  const swGroovedMat = new THREE.MeshLambertMaterial({
+    map: createGroovedWhiteWallTexture(3, 3),
+  });
+
+  // Red-brick guard booth & ornamental gate (-444 to -451)
+  const guardBooth = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.55, 2.4), brickMat);
+  guardBooth.position.set(-444.8, 1.25, 0.2);
+  const guardRoof = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.22, 2.8), brickMat);
+  guardRoof.position.set(-444.8, 2.6, 0.2);
+  const guardWin = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.95, 0.16), darkVoidMat);
+  guardWin.position.set(-444.8, 1.55, 1.42);
+  const ornateGate = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.4, 0.12), louverMat);
+  ornateGate.position.set(-448.6, 1.2, 0.55);
+  grp.add(guardBooth, guardRoof, guardWin, ornateGate);
+
+  // 4-story dark slate-grey building with teal compound wall & nameplate (-451 to -470)
+  const slateGrp = new THREE.Group();
+  slateGrp.position.set(-460.5, 0.08, -4.8);
+  const slBody = new THREE.Mesh(new THREE.BoxGeometry(16.8, 13.2, 8.8), slateWallMat);
+  slBody.position.y = 6.6;
+  slateGrp.add(slBody);
+  for (let fl = 1; fl < 4; fl++) {
+    const wy = fl * 3.15 + 1.55;
+    [-5.8, -1.8, 2.2, 5.8].forEach((wx) => {
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(2.45, 1.75, 0.22), pinkWindowTrimMat);
+      trim.position.set(wx, wy, 4.46);
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.4, 0.24), pickBuildingWindowMat());
+      glass.position.set(wx, wy, 4.48);
+      slateGrp.add(trim, glass);
+    });
+  }
+  // Front teal boundary wall + nameplate + right orange shutter
+  const slTealWall = new THREE.Mesh(new THREE.BoxGeometry(12.2, 2.55, 0.42), tealWallSwMat);
+  slTealWall.position.set(2.2, 1.28, 5.35);
+  const slNameplate = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.9, 0.95),
+    new THREE.MeshBasicMaterial({ map: createDarkGoldNameplateTexture() })
+  );
+  slNameplate.position.set(5.4, 1.55, 5.58);
+  const slRightOrange = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.45, 0.35), swOrangeShutterMat);
+  slRightOrange.position.set(-6.2, 1.22, 5.3);
+  const slPlant = buildRoadsideBushMesh('flowering', 0.95, 79);
+  slPlant.position.set(2.5, -0.1, 6.1);
+  slateGrp.add(slTealWall, slNameplate, slRightOrange, slPlant);
+  grp.add(slateGrp);
+
+  // Concrete driveway (-471.5) + 2-story cream/grey building w/ twin orange shutters (-474 to -487)
+  const swDriveway = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.08, 7.5), whiteConcrete);
+  swDriveway.position.set(-471.5, -0.06, -0.5);
+  const backYellowGate = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.4, 0.18), swYellowMat);
+  backYellowGate.position.set(-471.5, 1.2, -5.6);
+  grp.add(swDriveway, backYellowGate);
+
+  const orange2F = new THREE.Group();
+  orange2F.position.set(-480.5, 0.08, -3.4);
+  const o2Body = new THREE.Mesh(new THREE.BoxGeometry(11.4, 6.6, 6.2), swGroovedMat);
+  o2Body.position.y = 3.3;
+  orange2F.add(o2Body);
+  [-3.2, 0.2].forEach((wx) => {
+    const bw = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.55, 0.18), swBlueGlassMat);
+    bw.position.set(wx, 4.75, 3.12);
+    orange2F.add(bw);
+  });
+  const o2Louver = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.65, 0.24), louverMat);
+  o2Louver.position.set(3.5, 4.75, 3.16);
+  const o2Tin = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.12, 3.4), swTinMat);
+  o2Tin.position.set(0, 2.75, 4.3);
+  o2Tin.rotation.x = 0.22;
+  [-2.6, 1.6].forEach((sx) => {
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.35, 0.16), swOrangeShutterMat);
+    sh.position.set(sx, 1.18, 3.12);
+    orange2F.add(sh);
+  });
+  [-5.2, -1.8, 1.8, 5.2].forEach((px, idx) => {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.06, 2.5, 6),
+      idx % 2 === 0 ? swYellowMat : swBlueMat
+    );
+    post.position.set(px, 1.25, 5.4);
+    orange2F.add(post);
+  });
+  orange2F.add(o2Louver, o2Tin);
+  grp.add(orange2F);
+
+  // 5-story white & terracotta-red-pillar corner building w/ twin "airtel" banners (-488 to -507, Part 15)
+  const airtelCorner5F = new THREE.Group();
+  airtelCorner5F.position.set(-497.5, 0.08, -4.6);
+  const ac5Body = new THREE.Mesh(new THREE.BoxGeometry(15.6, 16.6, 8.6), whiteConcrete);
+  ac5Body.position.y = 8.3;
+  const ac5RedPillar = new THREE.Mesh(new THREE.BoxGeometry(3.6, 16.8, 9.15), acadRedMat);
+  ac5RedPillar.position.set(1.2, 8.4, 0.25);
+  airtelCorner5F.add(ac5Body, ac5RedPillar);
+  for (let fl = 1; fl < 5; fl++) {
+    const wy = fl * 3.2 + 1.65;
+    const band = new THREE.Mesh(new THREE.BoxGeometry(15.9, 0.26, 9.0), louverMat);
+    band.position.y = fl * 3.2;
+    airtelCorner5F.add(band);
+    [-5.2, -2.0, 4.8].forEach((wx) => {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.6, 0.2), swBlueGlassMat);
+      win.position.set(wx, wy, 4.35);
+      airtelCorner5F.add(win);
+    });
+  }
+  const ac5Tin = new THREE.Mesh(new THREE.BoxGeometry(13.2, 0.12, 3.6), swTinMat);
+  ac5Tin.position.set(0.6, 2.75, 5.5);
+  ac5Tin.rotation.x = 0.22;
+  const ac5Air1 = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.6, 1.15),
+    new THREE.MeshBasicMaterial({ map: createTelecomBannerTexture('airtel') })
+  );
+  ac5Air1.position.set(3.8, 2.68, 7.22);
+  const ac5Air2 = ac5Air1.clone();
+  ac5Air2.position.x = -2.4;
+  [-5.2, -1.8, 1.8, 5.2].forEach((px, idx) => {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.06, 2.5, 6),
+      idx % 2 === 0 ? swBlueMat : swYellowMat
+    );
+    post.position.set(px, 1.25, 6.85);
+    airtelCorner5F.add(post);
+  });
+  const ac5Tank = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.6, 0.6, 1.4, 10),
+    new THREE.MeshLambertMaterial({ color: 0x18181b })
+  );
+  ac5Tank.position.set(8.6, 0.7, 5.4);
+  airtelCorner5F.add(ac5Tin, ac5Air1, ac5Air2, ac5Tank);
+  grp.add(airtelCorner5F);
+
+  // Additional campus/SW utility poles along extended stretch (-224 to -508)
+  [-224, -285, -365, -412, -448, -508].forEach((px, idx) => {
+    addCampusConcretePole(px, 1.35, 16 + idx);
+  });
+
+  // SW-side warm shop light spill pools at night
+  [-467, -480.5, -497.5].forEach((sx) => {
+    const spill = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 4.8), _shopLightPoolMat);
+    spill.rotation.x = -Math.PI / 2;
+    spill.position.set(sx, -0.06, 2.8);
+    grp.add(spill);
+  });
 
   // B1. Rightward White Horizontal-Louvered Wing (+11 to +20, 01:09, 01:14)
   const whiteLouverBox = new THREE.Mesh(new THREE.BoxGeometry(8.6, 3.6, 0.9), whiteConcrete);
@@ -5373,9 +6228,6 @@ export function buildJustUniversityGate(
   // -------------------------------------------------------------------------
   const eastFencePlinthMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
   const eastFenceCapMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
-  const eastIronMat = new THREE.MeshLambertMaterial({ color: 0x1f2937 });
-  const eastPoleConcreteMat = new THREE.MeshLambertMaterial({ color: 0xb8bec6 });
-  const eastWireMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
 
   const addEastBrickIronFenceSpan = (fxStart: number, fxEnd: number) => {
     const len = fxEnd - fxStart;
@@ -5415,24 +6267,6 @@ export function buildJustUniversityGate(
         }
       }
     }
-  };
-
-  const addCampusConcretePole = (px: number, pz: number, seed: number) => {
-    const p = new THREE.Group();
-    p.position.set(px, -0.1, pz);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 7.8, 8), eastPoleConcreteMat);
-    pole.position.y = 3.9;
-    const poster = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.158, 0.174, 2.1, 8),
-      new THREE.MeshLambertMaterial({ map: createPolePosterWrapTexture(seed) })
-    );
-    poster.position.y = 1.65;
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.08), eastIronMat);
-    arm.position.y = 6.9;
-    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.028, 5, 10), eastWireMat);
-    coil.position.set(0, 4.9, 0.14);
-    p.add(pole, poster, arm, coil);
-    grp.add(p);
   };
 
   addEastBrickIronFenceSpan(38.0, 218.0);
@@ -5799,13 +6633,13 @@ export function buildJustUniversityGate(
     return grp;
   }
 
-  // Lush green campus ground extended to cover both West (-270) and East (+230) frontage
+  // Lush green campus ground extended to cover both West (-525) and East (+235) frontage
   const lawn = new THREE.Mesh(
-    new THREE.PlaneGeometry(500, 180),
+    new THREE.PlaneGeometry(760, 180),
     new THREE.MeshLambertMaterial({ color: 0x3b8c3e })
   );
   lawn.rotation.x = -Math.PI / 2;
-  lawn.position.set(-20, 0.08, -86);
+  lawn.position.set(-145, 0.08, -86);
   grp.add(lawn);
 
   const roadMat = new THREE.MeshLambertMaterial({
@@ -6094,10 +6928,150 @@ export function buildJustUniversityGate(
 }
 
 export interface AvatarLimbs {
+  upperBody: THREE.Object3D;
+  head: THREE.Object3D;
   leftArm: THREE.Object3D;
   rightArm: THREE.Object3D;
+  leftElbow: THREE.Object3D;
+  rightElbow: THREE.Object3D;
   leftLeg: THREE.Object3D;
   rightLeg: THREE.Object3D;
+  leftKnee: THREE.Object3D;
+  rightKnee: THREE.Object3D;
+  leftAnkle: THREE.Object3D;
+  rightAnkle: THREE.Object3D;
+}
+
+export type HumanOutfitStyle =
+  | 'casual'
+  | 'panjabi'
+  | 'lungi'
+  | 'salwar_kameez'
+  | 'worker'
+  | 'student';
+
+export function animateHumanLocomotion(
+  limbs: AvatarLimbs,
+  phase: number,
+  speed: number,
+  options?: {
+    rightArmOverride?: number;
+    leftArmOverride?: number;
+    dt?: number;
+    idleTime?: number;
+  }
+): number {
+  const safeSpeed = Math.max(0, speed);
+  const dt = options?.dt ?? 0.016;
+  const idleTime = options?.idleTime ?? 0;
+
+  if (safeSpeed <= 0.35) {
+    const decay = Math.exp(-12 * dt);
+    limbs.leftLeg.rotation.x *= decay;
+    limbs.rightLeg.rotation.x *= decay;
+    limbs.leftKnee.rotation.x += (-0.05 - limbs.leftKnee.rotation.x) * (1 - decay);
+    limbs.rightKnee.rotation.x += (-0.05 - limbs.rightKnee.rotation.x) * (1 - decay);
+    limbs.leftAnkle.rotation.x *= decay;
+    limbs.rightAnkle.rotation.x *= decay;
+
+    if (typeof options?.leftArmOverride === 'number') {
+      limbs.leftArm.rotation.x = options.leftArmOverride;
+    } else {
+      limbs.leftArm.rotation.x *= decay;
+    }
+    if (typeof options?.rightArmOverride === 'number') {
+      limbs.rightArm.rotation.x = options.rightArmOverride;
+      limbs.rightElbow.rotation.x += (0.35 - limbs.rightElbow.rotation.x) * (1 - decay);
+    } else {
+      limbs.rightArm.rotation.x *= decay;
+      limbs.rightElbow.rotation.x += (0.16 - limbs.rightElbow.rotation.x) * (1 - decay);
+    }
+    limbs.leftElbow.rotation.x += (0.16 - limbs.leftElbow.rotation.x) * (1 - decay);
+
+    // Subtle idle breathing, weight shift & relaxed glance
+    const breath = Math.sin(idleTime * 2.1);
+    const sway = Math.sin(idleTime * 0.95) * 0.016;
+    limbs.upperBody.rotation.x += (-0.015 + breath * 0.012 - limbs.upperBody.rotation.x) * (1 - decay);
+    limbs.upperBody.rotation.y *= decay;
+    limbs.upperBody.rotation.z += (sway - limbs.upperBody.rotation.z) * (1 - decay);
+    limbs.head.rotation.x += (-breath * 0.01 - limbs.head.rotation.x) * (1 - decay);
+    limbs.head.rotation.y += (Math.sin(idleTime * 0.55) * 0.055 - limbs.head.rotation.y) * (1 - decay);
+    return 0;
+  }
+
+  // Smooth transition between relaxed stroll (1..3 m/s), brisk walk (4..5.8 m/s), and athletic sprint (6.5..9.5 m/s)
+  const strideIntensity = Math.min(1, Math.max(0.32, safeSpeed / 5.4));
+  const sprintFactor = Math.min(1, Math.max(0, (safeSpeed - 5.0) / 3.8));
+
+  const hipAmp = 0.44 * strideIntensity + 0.48 * sprintFactor;
+  const hipForwardBias = 0.13 * sprintFactor;
+
+  const sinL = Math.sin(phase);
+  const sinR = Math.sin(phase + Math.PI);
+
+  limbs.leftLeg.rotation.x = sinL * hipAmp + hipForwardBias;
+  limbs.rightLeg.rotation.x = sinR * hipAmp + hipForwardBias;
+
+  // Biomechanical knee flexion (always bends backward: <= 0):
+  // Deep bend during forward swing-through to clear the ground, straightens near heel-strike, soft cushion on mid-stance
+  const computeKneeAngle = (p: number): number => {
+    const swingLift = Math.max(0, Math.cos(p - 0.36));
+    const stanceCushion = Math.max(0, Math.sin(p - 1.35)) * 0.28;
+    const rawBend =
+      swingLift * (0.66 * strideIntensity + 0.82 * sprintFactor) +
+      stanceCushion * (0.48 + 0.52 * sprintFactor) +
+      0.06 * strideIntensity;
+    return -Math.min(1.6, Math.max(0.04, rawBend));
+  };
+  limbs.leftKnee.rotation.x = computeKneeAngle(phase);
+  limbs.rightKnee.rotation.x = computeKneeAngle(phase + Math.PI);
+
+  // Subtle ankle flex: toe rises slightly on forward heel-strike, pushes down on rear toe-off
+  const computeAnkleAngle = (s: number): number =>
+    (s > 0 ? s * 0.18 : s * 0.28) * (0.65 * strideIntensity + 0.35 * sprintFactor);
+  limbs.leftAnkle.rotation.x = computeAnkleAngle(sinL);
+  limbs.rightAnkle.rotation.x = computeAnkleAngle(sinR);
+
+  // Opposite arm swing + dynamic elbow bend (deeper bend when pumping forward / running)
+  const armAmp = 0.36 * strideIntensity + 0.52 * sprintFactor;
+  const armForwardBias = 0.12 * sprintFactor;
+  const baseElbow = 0.24 * strideIntensity + 1.05 * sprintFactor;
+
+  if (typeof options?.leftArmOverride === 'number') {
+    limbs.leftArm.rotation.x = options.leftArmOverride;
+  } else {
+    limbs.leftArm.rotation.x = -sinL * armAmp + armForwardBias;
+  }
+  limbs.leftElbow.rotation.x = Math.min(
+    1.55,
+    baseElbow + Math.max(0, -sinL) * (0.18 * strideIntensity + 0.24 * sprintFactor)
+  );
+
+  if (typeof options?.rightArmOverride === 'number') {
+    limbs.rightArm.rotation.x = options.rightArmOverride;
+    limbs.rightElbow.rotation.x = 0.45;
+  } else {
+    limbs.rightArm.rotation.x = -sinR * armAmp + armForwardBias;
+    limbs.rightElbow.rotation.x = Math.min(
+      1.55,
+      baseElbow + Math.max(0, -sinR) * (0.18 * strideIntensity + 0.24 * sprintFactor)
+    );
+  }
+
+  // Torso forward lean (-X leans forward), counter-twist against hips, and subtle lateral weight shift
+  const torsoLean = -(0.04 * strideIntensity + 0.19 * sprintFactor);
+  limbs.upperBody.rotation.x = torsoLean;
+  limbs.upperBody.rotation.y = sinL * (0.055 * strideIntensity + 0.085 * sprintFactor);
+  limbs.upperBody.rotation.z = Math.cos(phase) * (0.025 * strideIntensity + 0.018 * sprintFactor);
+
+  // Head gently counters torso lean so eyes stay level with the road
+  limbs.head.rotation.x = -torsoLean * 0.72;
+  limbs.head.rotation.y = -limbs.upperBody.rotation.y * 0.45;
+
+  // Grounded stride bob: hip lowers slightly at wide double-support split and lifts over stance / sprint flight
+  const walkDip = (Math.cos(phase * 2) - 1) * (0.018 * strideIntensity);
+  const sprintFlight = Math.max(0, -Math.cos(phase * 2 - 0.45)) * (0.055 * sprintFactor);
+  return walkDip + sprintFlight;
 }
 
 const HUMAN_GEO_CACHE: Record<string, THREE.BufferGeometry> = {};
@@ -6120,21 +7094,42 @@ function buildHumanFigure(opts: {
   isJustStudent?: boolean;
   hasStick?: boolean;
   hairVariant?: number;
+  outfitStyle?: HumanOutfitStyle;
+  accentColor?: number;
+  hasGlasses?: boolean;
+  hasSunglasses?: boolean;
+  hasBeard?: boolean;
+  hasSlingBag?: boolean;
+  hasHandBag?: boolean;
+  hasGamcha?: boolean;
+  hasWatch?: boolean;
+  torsoBulk?: number;
   scale?: number;
 }): { group: THREE.Group; limbs: AvatarLimbs } {
   const grp = new THREE.Group();
+  const outfit: HumanOutfitStyle = opts.outfitStyle ?? (opts.isJustStudent ? 'student' : 'casual');
+  const bulk = opts.torsoBulk ?? 1.0;
+  const accentCol = opts.accentColor ?? 0xdc2626;
+
   const skinMat = new THREE.MeshLambertMaterial({ color: opts.skinColor });
   const shirtMat = new THREE.MeshLambertMaterial({ color: opts.shirtColor });
   const pantMat = new THREE.MeshLambertMaterial({ color: opts.pantColor });
   const hairMat = new THREE.MeshLambertMaterial({ color: opts.hairColor });
   const shoeMat = new THREE.MeshLambertMaterial({ color: opts.shoeColor });
+  const accentMat = new THREE.MeshLambertMaterial({ color: accentCol });
   const darkMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
   const soleMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
   const beltMat = new THREE.MeshLambertMaterial({ color: 0x292524 });
   const buckleMat = new THREE.MeshLambertMaterial({ color: 0xd4d4d8 });
   const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
 
+  // Waist / Upper-body pivot at y = 0.86 so torso leans & twists naturally during walk/run
+  const upperBody = new THREE.Group();
+  upperBody.position.set(0, 0.86, 0);
+  grp.add(upperBody);
+
   // Pelvis / hip base + belt (waistline at y ~ 0.80)
+  const isLungi = outfit === 'lungi';
   const pelvis = new THREE.Mesh(
     cachedHumanGeo('pelvis', () => {
       const g = new THREE.CylinderGeometry(0.162, 0.174, 0.16, 12);
@@ -6144,24 +7139,62 @@ function buildHumanFigure(opts: {
     pantMat
   );
   pelvis.position.y = 0.82;
+  grp.add(pelvis);
 
-  const belt = new THREE.Mesh(
-    cachedHumanGeo('belt', () => {
-      const g = new THREE.CylinderGeometry(0.168, 0.168, 0.048, 12);
-      g.scale(1.12, 1, 0.73);
-      return g;
-    }),
-    beltMat
-  );
-  belt.position.y = 0.895;
+  if (!isLungi && outfit !== 'salwar_kameez') {
+    const belt = new THREE.Mesh(
+      cachedHumanGeo('belt', () => {
+        const g = new THREE.CylinderGeometry(0.168, 0.168, 0.048, 12);
+        g.scale(1.12, 1, 0.73);
+        return g;
+      }),
+      beltMat
+    );
+    belt.position.y = 0.895;
 
-  const buckle = new THREE.Mesh(
-    cachedHumanGeo('buckle', () => new THREE.BoxGeometry(0.055, 0.042, 0.025)),
-    buckleMat
-  );
-  buckle.position.set(0, 0.895, -0.123);
+    const buckle = new THREE.Mesh(
+      cachedHumanGeo('buckle', () => new THREE.BoxGeometry(0.055, 0.042, 0.025)),
+      buckleMat
+    );
+    buckle.position.set(0, 0.895, -0.123);
+    grp.add(belt, buckle);
+  }
 
-  // Tapered athletic torso + shirt hem + collar
+  // Long tunic skirt for Panjabi / Salwar Kameez, or wrapped upper Lungi band
+  if (outfit === 'panjabi' || outfit === 'salwar_kameez') {
+    const tunicSkirt = new THREE.Mesh(
+      cachedHumanGeo('tunic_skirt', () => {
+        const g = new THREE.CylinderGeometry(0.172, 0.215, 0.34, 12);
+        g.scale(1.1, 1, 0.76);
+        return g;
+      }),
+      shirtMat
+    );
+    tunicSkirt.position.y = -0.11;
+    upperBody.add(tunicSkirt);
+  } else if (isLungi) {
+    const lungiBand = new THREE.Mesh(
+      cachedHumanGeo('lungi_band', () => {
+        const g = new THREE.CylinderGeometry(0.174, 0.195, 0.24, 12);
+        g.scale(1.14, 1, 0.78);
+        return g;
+      }),
+      pantMat
+    );
+    lungiBand.position.y = 0.76;
+    const lungiStripe = new THREE.Mesh(
+      cachedHumanGeo('lungi_stripe', () => {
+        const g = new THREE.CylinderGeometry(0.188, 0.196, 0.045, 12);
+        g.scale(1.14, 1, 0.79);
+        return g;
+      }),
+      accentMat
+    );
+    lungiStripe.position.y = 0.69;
+    grp.add(lungiBand, lungiStripe);
+  }
+
+  // Tapered athletic torso + shirt hem + collar (relative to upperBody y = 0.86)
   const torso = new THREE.Mesh(
     cachedHumanGeo('torso', () => {
       const g = new THREE.CylinderGeometry(0.205, 0.162, 0.52, 12);
@@ -6170,7 +7203,8 @@ function buildHumanFigure(opts: {
     }),
     shirtMat
   );
-  torso.position.y = 1.16;
+  torso.position.y = 0.30;
+  torso.scale.set(bulk, 1, bulk > 1 ? 1.06 : 1);
 
   const chestUpper = new THREE.Mesh(
     cachedHumanGeo('chest_upper', () => {
@@ -6180,7 +7214,8 @@ function buildHumanFigure(opts: {
     }),
     shirtMat
   );
-  chestUpper.position.y = 1.38;
+  chestUpper.position.y = 0.52;
+  chestUpper.scale.set(bulk, 1, bulk > 1 ? 1.06 : 1);
 
   const collar = new THREE.Mesh(
     cachedHumanGeo('collar', () => {
@@ -6191,22 +7226,82 @@ function buildHumanFigure(opts: {
     }),
     opts.isPlayer ? new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }) : shirtMat
   );
-  collar.position.set(0, 1.445, 0.005);
+  collar.position.set(0, 0.585, 0.005);
 
   const placket = new THREE.Mesh(
     cachedHumanGeo('placket', () => new THREE.BoxGeometry(0.042, 0.24, 0.02)),
-    opts.isPlayer ? new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }) : darkMat
+    opts.isPlayer
+      ? new THREE.MeshLambertMaterial({ color: 0xe2e8f0 })
+      : outfit === 'panjabi'
+        ? accentMat
+        : darkMat
   );
-  placket.position.set(0, 1.29, -0.128);
-  if (!opts.isPlayer) {
+  placket.position.set(0, 0.43, -0.128 * (bulk > 1 ? 1.04 : 1));
+  if (!opts.isPlayer && outfit !== 'panjabi') {
     placket.scale.set(0.65, 0.75, 0.7);
   }
 
-  grp.add(pelvis, belt, buckle, torso, chestUpper, collar, placket);
+  upperBody.add(torso, chestUpper, collar, placket);
 
-  // Draped Bangladeshi checkered Gamcha for the player avatar
-  if (opts.isPlayer) {
-    const gamchaRed = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
+  // Worker hi-vis safety vest / Salwar Kameez draped Orna / Sling Bag
+  if (outfit === 'worker') {
+    const vest = new THREE.Mesh(
+      cachedHumanGeo('safety_vest', () => {
+        const g = new THREE.CylinderGeometry(0.212, 0.172, 0.42, 12);
+        g.scale(1.14, 1, 0.72);
+        return g;
+      }),
+      new THREE.MeshLambertMaterial({ color: 0xeab308 })
+    );
+    vest.position.y = 0.30;
+    const stripe = new THREE.Mesh(
+      cachedHumanGeo('vest_stripe', () => {
+        const g = new THREE.CylinderGeometry(0.20, 0.19, 0.055, 12);
+        g.scale(1.15, 1, 0.73);
+        return g;
+      }),
+      soleMat
+    );
+    stripe.position.y = 0.26;
+    upperBody.add(vest, stripe);
+  } else if (outfit === 'salwar_kameez') {
+    const ornaFront = new THREE.Mesh(
+      cachedHumanGeo('orna_front', () => new THREE.BoxGeometry(0.11, 0.44, 0.032)),
+      accentMat
+    );
+    ornaFront.position.set(-0.11, 0.35, -0.12);
+    ornaFront.rotation.z = -0.22;
+    const ornaLoop = new THREE.Mesh(
+      cachedHumanGeo('orna_loop', () => {
+        const g = new THREE.TorusGeometry(0.145, 0.032, 6, 12, Math.PI * 1.35);
+        g.rotateX(Math.PI * 0.5);
+        g.rotateZ(-Math.PI * 0.18);
+        return g;
+      }),
+      accentMat
+    );
+    ornaLoop.position.set(0, 0.57, 0.005);
+    upperBody.add(ornaFront, ornaLoop);
+  }
+
+  if (opts.hasSlingBag) {
+    const strap = new THREE.Mesh(
+      cachedHumanGeo('sling_strap', () => new THREE.BoxGeometry(0.04, 0.54, 0.28)),
+      darkMat
+    );
+    strap.position.set(0.01, 0.33, 0);
+    strap.rotation.z = 0.48;
+    const pouch = new THREE.Mesh(
+      cachedHumanGeo('sling_pouch', () => new THREE.BoxGeometry(0.09, 0.21, 0.22)),
+      accentMat
+    );
+    pouch.position.set(-0.22, 0.06, 0.02);
+    upperBody.add(strap, pouch);
+  }
+
+  // Draped Bangladeshi checkered Gamcha (for player avatar or street workers/lungi commuters)
+  if (opts.isPlayer || opts.hasGamcha) {
+    const gamchaRed = new THREE.MeshLambertMaterial({ color: opts.isPlayer ? 0xdc2626 : accentCol });
     const gamchaCream = new THREE.MeshLambertMaterial({ color: 0xfef3c7 });
     const gamchaDrape = new THREE.Mesh(
       cachedHumanGeo('gamcha_drape', () => {
@@ -6217,13 +7312,13 @@ function buildHumanFigure(opts: {
       }),
       gamchaRed
     );
-    gamchaDrape.position.set(0.01, 1.445, 0.01);
+    gamchaDrape.position.set(0.01, 0.585, 0.01);
 
     const gamchaFront = new THREE.Mesh(
       cachedHumanGeo('gamcha_tail', () => new THREE.BoxGeometry(0.088, 0.34, 0.034)),
       gamchaRed
     );
-    gamchaFront.position.set(-0.11, 1.27, -0.122);
+    gamchaFront.position.set(-0.11, 0.41, -0.122);
     gamchaFront.rotation.z = 0.08;
     gamchaFront.rotation.x = -0.06;
 
@@ -6231,32 +7326,36 @@ function buildHumanFigure(opts: {
       cachedHumanGeo('gamcha_stripe', () => new THREE.BoxGeometry(0.092, 0.045, 0.038)),
       gamchaCream
     );
-    gamchaStripeF.position.set(-0.12, 1.15, -0.118);
+    gamchaStripeF.position.set(-0.12, 0.29, -0.118);
     gamchaStripeF.rotation.z = 0.08;
 
     const gamchaBack = new THREE.Mesh(
       cachedHumanGeo('gamcha_back', () => new THREE.BoxGeometry(0.11, 0.28, 0.034)),
       gamchaRed
     );
-    gamchaBack.position.set(0.08, 1.30, 0.128);
+    gamchaBack.position.set(0.08, 0.44, 0.128);
     gamchaBack.rotation.z = -0.08;
 
     const gamchaStripeB = new THREE.Mesh(
       cachedHumanGeo('gamcha_stripe_b', () => new THREE.BoxGeometry(0.114, 0.045, 0.038)),
       gamchaCream
     );
-    gamchaStripeB.position.set(0.09, 1.21, 0.126);
+    gamchaStripeB.position.set(0.09, 0.35, 0.126);
     gamchaStripeB.rotation.z = -0.08;
 
-    grp.add(gamchaDrape, gamchaFront, gamchaStripeF, gamchaBack, gamchaStripeB);
+    upperBody.add(gamchaDrape, gamchaFront, gamchaStripeF, gamchaBack, gamchaStripeB);
   }
 
-  // Neck + Sculpted oval head + ears + nose + eyes + brows + hair/cap
+  // Head pivot at base of neck (y = 1.48 - 0.86 = 0.62 inside upperBody)
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 0.62, 0);
+  upperBody.add(headPivot);
+
   const neck = new THREE.Mesh(
     cachedHumanGeo('neck', () => new THREE.CylinderGeometry(0.058, 0.068, 0.12, 8)),
     skinMat
   );
-  neck.position.set(0, 1.47, 0);
+  neck.position.set(0, -0.01, 0);
 
   const head = new THREE.Mesh(
     cachedHumanGeo('head', () => {
@@ -6266,7 +7365,7 @@ function buildHumanFigure(opts: {
     }),
     skinMat
   );
-  head.position.set(0, 1.635, -0.005);
+  head.position.set(0, 0.155, -0.005);
 
   const earGeo = cachedHumanGeo('ear', () => {
     const g = new THREE.SphereGeometry(0.034, 7, 6);
@@ -6274,15 +7373,15 @@ function buildHumanFigure(opts: {
     return g;
   });
   const earL = new THREE.Mesh(earGeo, skinMat);
-  earL.position.set(-0.138, 1.63, 0.005);
+  earL.position.set(-0.138, 0.15, 0.005);
   const earR = new THREE.Mesh(earGeo, skinMat);
-  earR.position.set(0.138, 1.63, 0.005);
+  earR.position.set(0.138, 0.15, 0.005);
 
   const nose = new THREE.Mesh(
     cachedHumanGeo('nose', () => new THREE.BoxGeometry(0.028, 0.046, 0.038)),
     skinMat
   );
-  nose.position.set(0, 1.622, -0.148);
+  nose.position.set(0, 0.142, -0.148);
   nose.rotation.x = 0.14;
 
   const eyeGeo = cachedHumanGeo('eye', () => new THREE.SphereGeometry(0.017, 6, 5));
@@ -6290,15 +7389,15 @@ function buildHumanFigure(opts: {
   const browGeo = cachedHumanGeo('brow', () => new THREE.BoxGeometry(0.04, 0.011, 0.016));
   [-0.048, 0.048].forEach((ex) => {
     const eye = new THREE.Mesh(eyeGeo, eyeWhiteMat);
-    eye.position.set(ex, 1.652, -0.132);
+    eye.position.set(ex, 0.172, -0.132);
     const pupil = new THREE.Mesh(pupilGeo, darkMat);
-    pupil.position.set(ex, 1.652, -0.144);
+    pupil.position.set(ex, 0.172, -0.144);
     const brow = new THREE.Mesh(browGeo, hairMat);
-    brow.position.set(ex, 1.678, -0.136);
-    grp.add(eye, pupil, brow);
+    brow.position.set(ex, 0.198, -0.136);
+    headPivot.add(eye, pupil, brow);
   });
 
-  // Layered hair crown + back nape + sideburns (clean silhouette from behind!)
+  // Layered hair crown + back nape + headwear variations
   const variant = opts.hairVariant ?? 0;
   const hairTop = new THREE.Mesh(
     cachedHumanGeo('hair_top', () => {
@@ -6308,7 +7407,7 @@ function buildHumanFigure(opts: {
     }),
     hairMat
   );
-  hairTop.position.set(0, 1.652, 0.004);
+  hairTop.position.set(0, 0.172, 0.004);
   hairTop.rotation.x = 0.12;
 
   const hairBack = new THREE.Mesh(
@@ -6319,107 +7418,202 @@ function buildHumanFigure(opts: {
     }),
     hairMat
   );
-  hairBack.position.set(0, 1.595, 0.012);
+  hairBack.position.set(0, 0.115, 0.012);
 
-  grp.add(neck, head, earL, earR, nose, hairTop, hairBack);
+  headPivot.add(neck, head, earL, earR, nose, hairTop, hairBack);
+
+  if (opts.hasBeard && !opts.isPlayer && outfit !== 'salwar_kameez') {
+    const beard = new THREE.Mesh(
+      cachedHumanGeo('beard', () => {
+        const g = new THREE.SphereGeometry(0.136, 10, 8, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48);
+        g.scale(0.92, 0.98, 1.0);
+        return g;
+      }),
+      hairMat
+    );
+    beard.position.set(0, 0.132, -0.014);
+    headPivot.add(beard);
+  }
+
+  if (opts.hasSunglasses || opts.hasGlasses) {
+    const frameMat = opts.hasSunglasses
+      ? darkMat
+      : new THREE.MeshLambertMaterial({ color: 0x334155 });
+    const lensMat = opts.hasSunglasses
+      ? new THREE.MeshLambertMaterial({ color: 0x020617 })
+      : new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.42 });
+    const bridge = new THREE.Mesh(
+      cachedHumanGeo('glass_bridge', () => new THREE.BoxGeometry(0.032, 0.012, 0.012)),
+      frameMat
+    );
+    bridge.position.set(0, 0.174, -0.151);
+    headPivot.add(bridge);
+    [-0.048, 0.048].forEach((gx) => {
+      const lens = new THREE.Mesh(
+        cachedHumanGeo('glass_lens', () => new THREE.BoxGeometry(0.048, 0.028, 0.014)),
+        lensMat
+      );
+      lens.position.set(gx, 0.172, -0.150);
+      headPivot.add(lens);
+    });
+  }
 
   if (variant === 1 && !opts.isPlayer) {
-    // Cap / visor cap
+    // Cap / visor cap (varied accent colors)
+    const capCol = opts.accentColor ?? 0x1e3a8a;
     const capDome = new THREE.Mesh(
       cachedHumanGeo('cap_dome', () => {
         const g = new THREE.SphereGeometry(0.16, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.52);
         g.scale(0.96, 0.98, 1.03);
         return g;
       }),
-      new THREE.MeshLambertMaterial({ color: 0x1e3a8a })
+      new THREE.MeshLambertMaterial({ color: capCol })
     );
-    capDome.position.set(0, 1.662, 0);
+    capDome.position.set(0, 0.182, 0);
     const capBrim = new THREE.Mesh(
       cachedHumanGeo('cap_brim', () => {
         const g = new THREE.CylinderGeometry(0.15, 0.16, 0.02, 10, 1, false, -Math.PI * 0.35, Math.PI * 0.7);
         g.rotateY(Math.PI);
         return g;
       }),
-      new THREE.MeshLambertMaterial({ color: 0x172554 })
+      darkMat
     );
-    capBrim.position.set(0, 1.685, -0.095);
+    capBrim.position.set(0, 0.205, -0.095);
     capBrim.rotation.x = 0.14;
-    grp.add(capDome, capBrim);
+    headPivot.add(capDome, capBrim);
   } else if (variant === 2 && !opts.isPlayer) {
     // Traditional white Tupi
     const tupi = new THREE.Mesh(
       cachedHumanGeo('tupi', () => new THREE.CylinderGeometry(0.132, 0.148, 0.095, 12)),
       new THREE.MeshLambertMaterial({ color: 0xf8fafc })
     );
-    tupi.position.set(0, 1.74, 0.005);
-    grp.add(tupi);
+    tupi.position.set(0, 0.26, 0.005);
+    headPivot.add(tupi);
+  } else if (variant === 5 && !opts.isPlayer) {
+    // Modest hijab / headscarf wrap
+    const hijabWrap = new THREE.Mesh(
+      cachedHumanGeo('hijab_wrap', () => {
+        const g = new THREE.SphereGeometry(0.164, 12, 9);
+        g.scale(0.98, 1.1, 1.04);
+        return g;
+      }),
+      accentMat
+    );
+    hijabWrap.position.set(0, 0.162, 0.015);
+    const hijabDrape = new THREE.Mesh(
+      cachedHumanGeo('hijab_drape', () => new THREE.CylinderGeometry(0.135, 0.175, 0.19, 10)),
+      accentMat
+    );
+    hijabDrape.position.set(0, 0.03, 0.01);
+    headPivot.add(hijabWrap, hijabDrape);
+  } else if (variant === 6 && !opts.isPlayer) {
+    // Tied hair bun / ponytail
+    const hairBun = new THREE.Mesh(
+      cachedHumanGeo('hair_bun', () => new THREE.SphereGeometry(0.072, 8, 7)),
+      hairMat
+    );
+    hairBun.position.set(0, 0.155, 0.165);
+    const hairTail = new THREE.Mesh(
+      cachedHumanGeo('hair_tail', () => new THREE.ConeGeometry(0.055, 0.22, 8)),
+      hairMat
+    );
+    hairTail.position.set(0, 0.06, 0.185);
+    hairTail.rotation.x = Math.PI + 0.16;
+    headPivot.add(hairBun, hairTail);
   }
 
-  // Shoulder-pivoted articulated arms (pivot at y = 1.38)
-  const shoulderGeo = cachedHumanGeo('shoulder', () => new THREE.SphereGeometry(0.072, 8, 8));
-  const sleeveGeo = cachedHumanGeo('sleeve', () => new THREE.CylinderGeometry(0.064, 0.058, 0.19, 8));
-  const forearmGeo = cachedHumanGeo('forearm', () => new THREE.CylinderGeometry(0.050, 0.039, 0.33, 8));
+  // Shoulder-pivoted articulated arms with Elbow joints (pivot at y = 1.38 - 0.86 = 0.52)
+  const shoulderGeo = cachedHumanGeo('shoulder', () => new THREE.SphereGeometry(0.068, 8, 8));
+  const upperArmGeo = cachedHumanGeo('upper_arm', () => new THREE.CylinderGeometry(0.060, 0.052, 0.22, 8));
+  const elbowCapGeo = cachedHumanGeo('elbow_cap', () => new THREE.SphereGeometry(0.050, 7, 6));
+  const forearmGeo = cachedHumanGeo('forearm_seg', () => new THREE.CylinderGeometry(0.048, 0.038, 0.24, 8));
   const handGeo = cachedHumanGeo('hand', () => {
     const g = new THREE.SphereGeometry(0.041, 7, 6);
     g.scale(0.82, 1.15, 0.92);
     return g;
   });
 
-  const buildArm = (side: -1 | 1): THREE.Group => {
+  const isLongSleeve = outfit === 'panjabi' || outfit === 'salwar_kameez';
+  const buildArm = (side: -1 | 1): { armPivot: THREE.Group; elbowPivot: THREE.Group } => {
     const armPivot = new THREE.Group();
-    armPivot.position.set(side * 0.245, 1.38, 0);
+    armPivot.position.set(side * (0.245 * bulk), 0.52, 0);
 
     const shoulder = new THREE.Mesh(shoulderGeo, shirtMat);
-    const sleeve = new THREE.Mesh(sleeveGeo, shirtMat);
-    sleeve.position.y = -0.085;
-    sleeve.rotation.z = side * -0.06;
+    const upperArm = new THREE.Mesh(upperArmGeo, shirtMat);
+    upperArm.position.set(side * 0.008, -0.105, 0);
+    upperArm.rotation.z = side * -0.05;
 
-    const forearm = new THREE.Mesh(forearmGeo, skinMat);
-    forearm.position.set(side * 0.012, -0.295, -0.02);
-    forearm.rotation.x = 0.1;
+    const elbowPivot = new THREE.Group();
+    elbowPivot.position.set(side * 0.012, -0.22, 0);
+
+    const elbowCap = new THREE.Mesh(elbowCapGeo, isLongSleeve ? shirtMat : skinMat);
+    const forearm = new THREE.Mesh(forearmGeo, isLongSleeve ? shirtMat : skinMat);
+    forearm.position.set(0, -0.12, 0);
 
     const hand = new THREE.Mesh(handGeo, skinMat);
-    hand.position.set(side * 0.012, -0.47, -0.038);
+    hand.position.set(0, -0.255, -0.008);
 
-    armPivot.add(shoulder, sleeve, forearm, hand);
-    return armPivot;
+    if (side === -1 && opts.hasWatch) {
+      const watch = new THREE.Mesh(
+        cachedHumanGeo('watch', () => new THREE.CylinderGeometry(0.043, 0.043, 0.025, 8)),
+        buckleMat
+      );
+      watch.position.set(0, -0.215, 0);
+      elbowPivot.add(watch);
+    }
+
+    elbowPivot.add(elbowCap, forearm, hand);
+    armPivot.add(shoulder, upperArm, elbowPivot);
+    return { armPivot, elbowPivot };
   };
 
-  const leftArm = buildArm(-1);
-  const rightArm = buildArm(1);
+  const { armPivot: leftArm, elbowPivot: leftElbow } = buildArm(-1);
+  const { armPivot: rightArm, elbowPivot: rightElbow } = buildArm(1);
+  upperBody.add(leftArm, rightArm);
 
-  // Hip-pivoted articulated legs (pivot at y = 0.78, ground at y = 0)
-  const hipCapGeo = cachedHumanGeo('hip_cap', () => new THREE.SphereGeometry(0.082, 8, 7));
-  const thighGeo = cachedHumanGeo('thigh', () => new THREE.CylinderGeometry(0.084, 0.070, 0.38, 8));
-  const shinGeo = cachedHumanGeo('shin', () => new THREE.CylinderGeometry(0.067, 0.052, 0.35, 8));
-  const shoeGeo = cachedHumanGeo('shoe', () => new THREE.BoxGeometry(0.098, 0.068, 0.195));
-  const soleGeo = cachedHumanGeo('sole', () => new THREE.BoxGeometry(0.102, 0.022, 0.20));
+  // Hip-pivoted articulated legs with Knee & Ankle joints (hip at y = 0.78, knee at -0.37, ankle at -0.34, ground = 0)
+  const hipCapGeo = cachedHumanGeo('hip_cap', () => new THREE.SphereGeometry(0.080, 8, 7));
+  const thighGeo = cachedHumanGeo('thigh', () => new THREE.CylinderGeometry(0.082, 0.068, 0.37, 8));
+  const kneeCapGeo = cachedHumanGeo('knee_cap', () => new THREE.SphereGeometry(0.066, 8, 6));
+  const shinGeo = cachedHumanGeo('shin_seg', () => new THREE.CylinderGeometry(0.065, 0.050, 0.34, 8));
+  const shoeGeo = cachedHumanGeo('shoe', () => new THREE.BoxGeometry(0.098, 0.064, 0.195));
+  const soleGeo = cachedHumanGeo('sole', () => new THREE.BoxGeometry(0.102, 0.020, 0.20));
 
-  const buildLeg = (side: -1 | 1): THREE.Group => {
+  const buildLeg = (side: -1 | 1): { legPivot: THREE.Group; kneePivot: THREE.Group; anklePivot: THREE.Group } => {
     const legPivot = new THREE.Group();
     legPivot.position.set(side * 0.105, 0.78, 0);
 
     const hipCap = new THREE.Mesh(hipCapGeo, pantMat);
     const thigh = new THREE.Mesh(thighGeo, pantMat);
-    thigh.position.y = -0.18;
+    thigh.position.y = -0.185;
+    if (isLungi) thigh.scale.set(1.12, 1, 1.12);
 
-    const shin = new THREE.Mesh(shinGeo, pantMat);
-    shin.position.y = -0.51;
+    const kneePivot = new THREE.Group();
+    kneePivot.position.set(0, -0.37, 0);
+
+    const kneeCap = new THREE.Mesh(kneeCapGeo, isLungi ? skinMat : pantMat);
+    const shin = new THREE.Mesh(shinGeo, isLungi ? skinMat : pantMat);
+    shin.position.y = -0.17;
+
+    const anklePivot = new THREE.Group();
+    anklePivot.position.set(0, -0.34, 0);
 
     const shoe = new THREE.Mesh(shoeGeo, shoeMat);
-    shoe.position.set(0, -0.725, -0.038);
+    shoe.position.set(0, -0.028, -0.038);
 
-    const sole = new THREE.Mesh(soleGeo, soleMat);
-    sole.position.set(0, -0.768, -0.038);
+    const sole = new THREE.Mesh(soleGeo, isLungi ? beltMat : soleMat);
+    sole.position.set(0, -0.060, -0.038);
 
-    legPivot.add(hipCap, thigh, shin, shoe, sole);
-    return legPivot;
+    anklePivot.add(shoe, sole);
+    kneePivot.add(kneeCap, shin, anklePivot);
+    legPivot.add(hipCap, thigh, kneePivot);
+    return { legPivot, kneePivot, anklePivot };
   };
 
-  const leftLeg = buildLeg(-1);
-  const rightLeg = buildLeg(1);
+  const { legPivot: leftLeg, kneePivot: leftKnee, anklePivot: leftAnkle } = buildLeg(-1);
+  const { legPivot: rightLeg, kneePivot: rightKnee, anklePivot: rightAnkle } = buildLeg(1);
 
-  grp.add(leftArm, rightArm, leftLeg, rightLeg);
+  grp.add(leftLeg, rightLeg);
 
   if (opts.isJustStudent) {
     const packCols = [0x0f172a, 0x1e3a8a, 0x7f1d1d, 0x14532d];
@@ -6429,7 +7623,7 @@ function buildHumanFigure(opts: {
       cachedHumanGeo('backpack', () => new THREE.BoxGeometry(0.32, 0.42, 0.15)),
       packMat
     );
-    backpack.position.set(0, 1.17, 0.19);
+    backpack.position.set(0, 0.31, 0.19);
     const packTop = new THREE.Mesh(
       cachedHumanGeo('backpack_top', () => {
         const g = new THREE.CylinderGeometry(0.14, 0.15, 0.32, 8);
@@ -6439,18 +7633,27 @@ function buildHumanFigure(opts: {
       }),
       packMat
     );
-    packTop.position.set(0, 1.38, 0.185);
+    packTop.position.set(0, 0.52, 0.185);
     const idStrap = new THREE.Mesh(
       cachedHumanGeo('id_strap', () => new THREE.BoxGeometry(0.045, 0.22, 0.02)),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
     );
-    idStrap.position.set(0, 1.25, -0.135);
+    idStrap.position.set(0, 0.39, -0.135);
     const idCard = new THREE.Mesh(
       cachedHumanGeo('id_card', () => new THREE.BoxGeometry(0.075, 0.105, 0.02)),
       new THREE.MeshBasicMaterial({ color: 0xf8fafc })
     );
-    idCard.position.set(0, 1.12, -0.138);
-    grp.add(backpack, packTop, idStrap, idCard);
+    idCard.position.set(0, 0.26, -0.138);
+    upperBody.add(backpack, packTop, idStrap, idCard);
+  }
+
+  if (opts.hasHandBag && !opts.isPlayer) {
+    const bagMesh = new THREE.Mesh(
+      cachedHumanGeo('hand_bag', () => new THREE.BoxGeometry(0.11, 0.26, 0.22)),
+      accentMat
+    );
+    bagMesh.position.set(-0.02, -0.38, -0.01);
+    leftElbow.add(bagMesh);
   }
 
   if (opts.hasStick) {
@@ -6458,16 +7661,29 @@ function buildHumanFigure(opts: {
       cachedHumanGeo('stick', () => new THREE.CylinderGeometry(0.022, 0.024, 0.96, 6)),
       new THREE.MeshLambertMaterial({ color: 0x78350f })
     );
-    stick.position.set(0.01, -0.46, -0.25);
+    stick.position.set(0.01, -0.25, -0.24);
     stick.rotation.x = Math.PI * 0.44;
-    rightArm.add(stick);
+    rightElbow.add(stick);
   }
 
   if (opts.scale && opts.scale !== 1) {
     grp.scale.setScalar(opts.scale);
   }
 
-  const limbs: AvatarLimbs = { leftArm, rightArm, leftLeg, rightLeg };
+  const limbs: AvatarLimbs = {
+    upperBody,
+    head: headPivot,
+    leftArm,
+    rightArm,
+    leftElbow,
+    rightElbow,
+    leftLeg,
+    rightLeg,
+    leftKnee,
+    rightKnee,
+    leftAnkle,
+    rightAnkle,
+  };
   grp.userData.limbs = limbs;
   return { group: grp, limbs };
 }
@@ -6481,6 +7697,7 @@ export function buildPlayerAvatar(scene: THREE.Scene): { avatar: THREE.Group; li
     shoeColor: 0x27272a,
     isPlayer: true,
     hairVariant: 0,
+    hasWatch: true,
   });
   avatar.visible = false;
   scene.add(avatar);
@@ -6651,10 +7868,16 @@ export function buildPlayerRickshaw(
     hairVariant: 0,
   });
   driverRig.group.position.set(0, 0.28, -0.34);
-  driverRig.limbs.leftArm.rotation.x = 0.85;
-  driverRig.limbs.rightArm.rotation.x = 0.85;
-  driverRig.limbs.leftLeg.rotation.x = 1.05;
-  driverRig.limbs.rightLeg.rotation.x = 1.05;
+  driverRig.limbs.upperBody.rotation.x = -0.12;
+  driverRig.limbs.head.rotation.x = 0.10;
+  driverRig.limbs.leftArm.rotation.x = 0.56;
+  driverRig.limbs.rightArm.rotation.x = 0.56;
+  driverRig.limbs.leftElbow.rotation.x = 0.55;
+  driverRig.limbs.rightElbow.rotation.x = 0.55;
+  driverRig.limbs.leftLeg.rotation.x = 1.12;
+  driverRig.limbs.rightLeg.rotation.x = 1.12;
+  driverRig.limbs.leftKnee.rotation.x = -1.12;
+  driverRig.limbs.rightKnee.rotation.x = -1.12;
   playerDriverGroup.add(driverRig.group);
   playerGroup.add(playerDriverGroup);
 
@@ -9466,22 +10689,76 @@ export function buildTruck(): THREE.Group {
 export function buildPedestrianMesh(
   shirtColor: number,
   hasStick = false,
-  isJustStudent = false
+  isJustStudent = false,
+  variantSeed?: number
 ): THREE.Group {
-  const skinTones = [0x8d5524, 0x9c6230, 0x7c4a21, 0xa86e3b];
-  const pantTones = [0x1e293b, 0x0f172a, 0x334155, 0x292524, 0x1e3a8a];
-  const seed = Math.abs(shirtColor | 0);
+  const skinTones = [0x8d5524, 0x9c6230, 0x7c4a21, 0xa86e3b, 0xb57b47, 0x70411c];
+  const pantTones = [0x1e293b, 0x0f172a, 0x334155, 0x292524, 0x1e3a8a, 0x3f3f46];
+  const lungiTones = [0x1e3a8a, 0x7f1d1d, 0x065f46, 0x4c1d95, 0x9a3412];
+  const accentTones = [0xdc2626, 0xeab308, 0x0ea5e9, 0x10b981, 0xf97316, 0xdb2777];
+  const panjabiTones = [0xf8fafc, 0xfef3c7, 0xdbeafe, 0xdcfce7, 0x334155, 0x7c2d12];
+  const kameeztTones = [0xdb2777, 0x7c3aed, 0x0d9488, 0xe11d48, 0x2563eb, 0xd97706];
+
+  const baseSeed = Math.abs((variantSeed ?? shirtColor) | 0);
+  // Mix bits cleanly so consecutive indices yield richly diverse pedestrians
+  const h = (((baseSeed ^ (shirtColor >>> 0)) * 2654435761) >>> 0);
+
+  let outfitStyle: HumanOutfitStyle = 'casual';
+  if (isJustStudent) {
+    outfitStyle = h % 6 === 0 ? 'salwar_kameez' : 'student';
+  } else {
+    const roll = h % 12;
+    if (roll < 2) outfitStyle = 'panjabi';
+    else if (roll < 4) outfitStyle = 'lungi';
+    else if (roll < 6) outfitStyle = 'salwar_kameez';
+    else if (roll === 6) outfitStyle = 'worker';
+    else if (roll === 7) outfitStyle = 'student';
+    else outfitStyle = 'casual';
+  }
+
+  let chosenShirt = shirtColor;
+  let chosenPant = pantTones[h % pantTones.length];
+  let hairVariant = (h >> 4) % 5; // 0: normal hair, 1: cap, 2: tupi, 3/4: normal hair
+
+  if (outfitStyle === 'panjabi') {
+    chosenShirt = panjabiTones[(h >> 3) % panjabiTones.length];
+    chosenPant = chosenShirt === 0x334155 ? 0xf8fafc : 0xe2e8f0;
+    hairVariant = (h >> 6) % 3 === 0 ? 2 : 0;
+  } else if (outfitStyle === 'lungi') {
+    chosenPant = lungiTones[(h >> 3) % lungiTones.length];
+    hairVariant = (h >> 5) % 4 === 1 ? 2 : 0;
+  } else if (outfitStyle === 'salwar_kameez') {
+    chosenShirt = kameeztTones[(h >> 3) % kameeztTones.length];
+    chosenPant = (h >> 5) % 2 === 0 ? 0xf8fafc : 0x1e293b;
+    hairVariant = (h >> 6) % 2 === 0 ? 5 : 6; // Hijab or tied hair bun/ponytail
+  } else if (outfitStyle === 'worker') {
+    hairVariant = (h >> 5) % 2 === 0 ? 1 : 0;
+  }
+
+  const isFemale = outfitStyle === 'salwar_kameez';
+  const showBackpack = isJustStudent || outfitStyle === 'student';
+
   const { group } = buildHumanFigure({
-    shirtColor,
-    pantColor: pantTones[seed % pantTones.length],
-    skinColor: skinTones[(seed >> 3) % skinTones.length],
-    hairColor: 0x111827,
-    shoeColor: seed % 3 === 0 ? 0x451a03 : 0x0f172a,
+    shirtColor: chosenShirt,
+    pantColor: chosenPant,
+    skinColor: skinTones[(h >> 2) % skinTones.length],
+    hairColor: (h >> 8) % 9 === 0 ? 0x475569 : 0x111827, // occasional grey hair elder
+    shoeColor: outfitStyle === 'lungi' ? 0x451a03 : h % 3 === 0 ? 0x451a03 : 0x0f172a,
     isPlayer: false,
-    isJustStudent,
+    isJustStudent: showBackpack,
     hasStick,
-    hairVariant: isJustStudent ? seed % 2 : seed % 4,
-    scale: 0.96 + (seed % 5) * 0.02,
+    hairVariant,
+    outfitStyle,
+    accentColor: accentTones[(h >> 7) % accentTones.length],
+    hasGlasses: (h >> 9) % 5 === 0,
+    hasSunglasses: !isFemale && (h >> 10) % 6 === 0,
+    hasBeard: !isFemale && ((h >> 11) % 4 === 0 || hairVariant === 2),
+    hasSlingBag: !showBackpack && (outfitStyle === 'casual' || outfitStyle === 'salwar_kameez') && (h >> 12) % 3 === 0,
+    hasHandBag: !hasStick && (outfitStyle === 'worker' || outfitStyle === 'casual') && (h >> 13) % 4 === 0,
+    hasGamcha: outfitStyle === 'lungi' || (outfitStyle === 'worker' && (h >> 14) % 2 === 0),
+    hasWatch: (h >> 15) % 3 === 0,
+    torsoBulk: isFemale ? 0.92 : 0.96 + ((h >> 16) % 3) * 0.06,
+    scale: (isFemale ? 0.92 : 0.95) + ((h >> 18) % 5) * 0.025,
   });
   return group;
 }
@@ -9577,7 +10854,7 @@ export function buildCrowdRunners(scene: THREE.Scene): THREE.Group[] {
   const runners: THREE.Group[] = [];
   const cols = [0xef4444, 0xf97316, 0x3b82f6, 0x22c55e, 0xa855f7];
   for (let i = 0; i < 5; i++) {
-    const rGrp = buildPedestrianMesh(cols[i], true);
+    const rGrp = buildPedestrianMesh(cols[i], true, false, 700 + i * 53);
     rGrp.visible = false;
     scene.add(rGrp);
     runners.push(rGrp);

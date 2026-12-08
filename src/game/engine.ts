@@ -23,6 +23,7 @@ import {
   updateFlyingParts,
 } from './damage';
 import {
+  animateHumanLocomotion,
   AvatarLimbs,
   buildBangladeshiTreeMesh,
   buildCar,
@@ -516,7 +517,15 @@ export function createBaperRastaEngine(
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = !isSoftwareGl;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.25));
+  const calcTargetPixelRatio = (w: number, h: number): number => {
+    const rawDpr = window.devicePixelRatio || 1;
+    if (isSoftwareGl) return 1;
+    const maxCap = w > h && h < 500 ? 2.5 : 2.0;
+    const areaBudgetCap = Math.sqrt(1_950_000 / Math.max(1, w * h));
+    return Math.max(1, Math.min(rawDpr, maxCap, areaBudgetCap));
+  };
+
+  renderer.setPixelRatio(calcTargetPixelRatio(initW, initH));
   renderer.setSize(initW, initH, false);
   renderer.domElement.style.display = 'block';
   renderer.domElement.style.width = '100%';
@@ -648,26 +657,28 @@ export function createBaperRastaEngine(
   function syncCampusOverlapVisibility(): void {
     if (!justCampusGroup) return;
     const campusZ = justCampusGroup.position.z;
-    justCampusGroup.visible = campusZ > -280 && campusZ < 320;
+    justCampusGroup.visible = campusZ > -280 && campusZ < 680;
     for (let i = 0; i < roadsideBuildings.length; i++) {
       const b = roadsideBuildings[i];
       const relLx = b.position.z - campusZ;
       b.visible =
-        b.userData.side === 1 ? relLx < -260 || relLx > 222 : relLx < -252 || relLx > 206;
+        b.userData.side === 1 ? relLx < -524 || relLx > 222 : relLx < -524 || relLx > 206;
     }
     for (let i = 0; i < roadsideTrees.length; i++) {
       const t = roadsideTrees[i];
       const relLx = t.position.z - campusZ;
       t.visible =
-        t.userData.side === 1 ? relLx < -256 || relLx > 222 : relLx < -248 || relLx > 206;
+        t.userData.side === 1 ? relLx < -520 || relLx > 222 : relLx < -520 || relLx > 206;
     }
     for (let i = 0; i < streetPoles.length; i++) {
       const p = streetPoles[i];
       const relLx = p.position.z - campusZ;
       if (p.userData.side === 1) {
-        p.visible = Math.abs(relLx) > 10.5 && (relLx < 36 || relLx > 222);
+        p.visible =
+          Math.abs(relLx) > 10.5 &&
+          (relLx < -522 || (relLx > -215 && relLx < 36) || relLx > 222);
       } else {
-        p.visible = relLx < 9 || relLx > 206;
+        p.visible = relLx < -522 || (relLx > -215 && relLx < 9) || relLx > 206;
       }
     }
   }
@@ -757,15 +768,17 @@ export function createBaperRastaEngine(
       });
     }
 
-    // Footpath pedestrians (real witness pool!)
+    // Footpath pedestrians (diverse Bangladeshi walkers with articulated stride & outfits!)
     for (let i = 0; i < 12; i++) {
       const z = -188 + i * 18;
       const side = i % 2 === 0 ? -1 : 1;
       const col = SHIRT_COLS[i % SHIRT_COLS.length];
-      const wGrp = buildPedestrianMesh(col, false);
+      const isStudent = i % 5 === 0;
+      const wGrp = buildPedestrianMesh(col, false, isStudent, i * 97 + 13);
       wGrp.position.set(side * (ROAD_HALF_W + 2.2 + (i % 3) * 0.45), SHOULDER_Y, z);
       wGrp.userData.shirtColor = col;
-      wGrp.userData.walkSpeed = 1.2 + (i % 3) * 0.35;
+      wGrp.userData.walkSpeed = 1.08 + ((i * 7) % 6) * 0.28;
+      wGrp.userData.walkPhase = (i * 1.37) % (Math.PI * 2);
       wGrp.userData.walkDir = i % 2 === 0 ? -1 : 1;
       wGrp.rotation.y = wGrp.userData.walkDir > 0 ? Math.PI : 0;
       configureShadowProps(wGrp, true, false);
@@ -1496,7 +1509,14 @@ export function createBaperRastaEngine(
     const side: -1 | 1 = Math.random() < 0.5 ? -1 : 1;
     const px = side * (ROAD_HALF_W + 0.55);
 
-    const mesh = buildPedestrianMesh(SHIRT_COLS[Math.floor(Math.random() * SHIRT_COLS.length)], false);
+    const variantSeed = Math.floor(Math.random() * 100000);
+    const isStudent = Math.random() < 0.24;
+    const mesh = buildPedestrianMesh(
+      SHIRT_COLS[Math.floor(Math.random() * SHIRT_COLS.length)],
+      false,
+      isStudent,
+      variantSeed
+    );
     mesh.position.set(px, getSurfaceY(px), pz);
     mesh.rotation.y = side === 1 ? Math.PI / 2 : -Math.PI / 2;
     scene.add(mesh);
@@ -5576,6 +5596,7 @@ export function createBaperRastaEngine(
   // -------------------------------------------------------------------------
   function updateGame(dt: number): void {
     if (state.mode !== 'PLAYING') return;
+    const nowSec = performance.now() * 0.001;
     if (state.wallScrapeCooldown > 0) {
       state.wallScrapeCooldown = Math.max(0, state.wallScrapeCooldown - dt);
     }
@@ -5597,22 +5618,26 @@ export function createBaperRastaEngine(
         const dx = targetX - state.playerX;
         const dz = targetZ;
         const dist = Math.hypot(dx, dz);
+        const groundSurfY = getSurfaceY(state.playerX);
         if (dist > 0.12) {
           const step = Math.min(dist, 5.2 * dt);
           state.playerX += (dx / dist) * step;
           playerAvatar.position.z += (dz / dist) * step;
           playerAvatar.rotation.y = Math.atan2(-dx, -dz);
           const prevWalkStep = Math.floor((state.walkCycle + Math.PI * 0.5) / Math.PI);
-          state.walkCycle += 10 * dt;
+          state.walkCycle += 7.8 * dt;
           const nextWalkStep = Math.floor((state.walkCycle + Math.PI * 0.5) / Math.PI);
           if (nextWalkStep !== prevWalkStep) {
             AudioFX.playFootstep(Math.abs(state.playerX) > ROAD_HALF_W, false);
           }
-          const sw = Math.sin(state.walkCycle) * 0.6;
-          avatarLimbs.leftLeg.rotation.x = sw;
-          avatarLimbs.rightLeg.rotation.x = -sw;
-          avatarLimbs.leftArm.rotation.x = -sw * 0.7;
-          avatarLimbs.rightArm.rotation.x = sw * 0.7;
+          const strideBob = animateHumanLocomotion(avatarLimbs, state.walkCycle, 5.2, { dt });
+          playerAvatar.position.y += (groundSurfY + strideBob - playerAvatar.position.y) * Math.min(1, 16 * dt);
+        } else {
+          const idleBob = animateHumanLocomotion(avatarLimbs, state.walkCycle, 0, {
+            dt,
+            idleTime: nowSec,
+          });
+          playerAvatar.position.y += (groundSurfY + idleBob - playerAvatar.position.y) * Math.min(1, 14 * dt);
         }
         playerAvatar.position.x = state.playerX;
         if (anim.timer <= 0) {
@@ -5700,7 +5725,6 @@ export function createBaperRastaEngine(
       }
     }
 
-    const nowSec = performance.now() * 0.001;
     let vx = 0;
     let scrollZ = 0;
     let longAccel = 0;
@@ -6098,18 +6122,13 @@ export function createBaperRastaEngine(
 
       if (absSpeed > 0.35) {
         const prevWalkStep = Math.floor((state.walkCycle + Math.PI * 0.5) / Math.PI);
-        state.walkCycle += absSpeed * dt * 1.45;
+        const cadenceRate = absSpeed > 5.8 ? absSpeed * 1.18 : absSpeed * 1.48;
+        state.walkCycle += cadenceRate * dt;
         const nextWalkStep = Math.floor((state.walkCycle + Math.PI * 0.5) / Math.PI);
         if (nextWalkStep !== prevWalkStep) {
-          AudioFX.playFootstep(onFootpath, absSpeed > 6.8);
+          AudioFX.playFootstep(onFootpath, absSpeed > 5.8);
         }
-        const swing = Math.sin(state.walkCycle) * Math.min(0.75, 0.35 + absSpeed * 0.055);
-        avatarLimbs.leftLeg.rotation.x = swing;
-        avatarLimbs.rightLeg.rotation.x = -swing;
-        avatarLimbs.leftArm.rotation.x = -swing * 0.8;
-        avatarLimbs.rightArm.rotation.x = swing * 0.8;
-
-        const strideBob = Math.abs(Math.sin(state.walkCycle)) * 0.045;
+        const strideBob = animateHumanLocomotion(avatarLimbs, state.walkCycle, absSpeed, { dt });
         playerAvatar.position.y += (targetY + strideBob - playerAvatar.position.y) * Math.min(1, 16 * dt);
 
         // Face direction of travel when walking forward/diagonally, keep heading when backpedaling
@@ -6120,16 +6139,15 @@ export function createBaperRastaEngine(
         while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
         playerAvatar.rotation.y += yawDiff * (1 - Math.exp(-14 * dt));
       } else {
-        playerAvatar.position.y += (targetY - playerAvatar.position.y) * Math.min(1, 14 * dt);
+        const idleBob = animateHumanLocomotion(avatarLimbs, state.walkCycle, 0, {
+          dt,
+          idleTime: nowSec,
+        });
+        playerAvatar.position.y += (targetY + idleBob - playerAvatar.position.y) * Math.min(1, 14 * dt);
         let yawDiff = state.playerHeading - playerAvatar.rotation.y;
         while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
         while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
         playerAvatar.rotation.y += yawDiff * (1 - Math.exp(-14 * dt));
-
-        avatarLimbs.leftLeg.rotation.x *= 0.8;
-        avatarLimbs.rightLeg.rotation.x *= 0.8;
-        avatarLimbs.leftArm.rotation.x *= 0.8;
-        avatarLimbs.rightArm.rotation.x *= 0.8;
       }
       state.nearbyVehicle = findNearestEnterableVehicle();
     } else {
@@ -6371,19 +6389,18 @@ export function createBaperRastaEngine(
       else if (p.position.z < -212) p.position.z += 240;
     }
 
-    // Walk footpath pedestrians gently along the sidewalk
+    // Walk footpath pedestrians with natural articulated knee/elbow stride
     for (let idx = 0; idx < footpathWalkers.length; idx++) {
       const w = footpathWalkers[idx];
       const wDir = (w.userData.walkDir as number) || 1;
       const wSpd = (w.userData.walkSpeed as number) || 1.3;
       w.position.z += scrollZ + wDir * wSpd * dt;
+      const walkPhase = ((w.userData.walkPhase as number) || 0) + wSpd * 1.55 * dt;
+      w.userData.walkPhase = walkPhase;
       const limbs = w.userData.limbs as AvatarLimbs | undefined;
       if (limbs) {
-        const sw = Math.sin(nowSec * 6 + idx) * 0.45;
-        limbs.leftLeg.rotation.x = sw;
-        limbs.rightLeg.rotation.x = -sw;
-        limbs.leftArm.rotation.x = -sw * 0.7;
-        limbs.rightArm.rotation.x = sw * 0.7;
+        const bob = animateHumanLocomotion(limbs, walkPhase, wSpd, { dt });
+        w.position.y = SHOULDER_Y + bob;
       }
       if (w.position.z > 28) w.position.z -= 216;
       else if (w.position.z < -188) w.position.z += 216;
@@ -6563,11 +6580,16 @@ export function createBaperRastaEngine(
       const wp = waitingPassengers[i];
       wp.z += scrollZ;
 
+      let paxBob = 0;
       if (wp.state === 'waiting') {
-        // Wave arm gently to flag down buses
+        // Natural idle stance with arm raised gently to flag down buses
         const limbs = wp.mesh.userData.limbs as AvatarLimbs | undefined;
         if (limbs) {
-          limbs.rightArm.rotation.x = 2.35 + Math.sin(nowSec * 8 + i) * 0.28;
+          paxBob = animateHumanLocomotion(limbs, wp.walkPhase, 0, {
+            dt,
+            idleTime: nowSec + i * 1.7,
+            rightArmOverride: 2.35 + Math.sin(nowSec * 8 + i) * 0.28,
+          });
         }
 
         // Player driving ANY bus can also pick up waiting passengers by slowing down near them!
@@ -6628,20 +6650,17 @@ export function createBaperRastaEngine(
             wp.x += (dx / dist) * spd;
             wp.z += (dz / dist) * spd;
             wp.mesh.rotation.y = Math.atan2(-dx, -dz);
-            wp.walkPhase += 8 * dt;
+            wp.walkPhase += 4.2 * 1.5 * dt;
             const limbs = wp.mesh.userData.limbs as AvatarLimbs | undefined;
             if (limbs) {
-              const sw = Math.sin(wp.walkPhase) * 0.55;
-              limbs.leftLeg.rotation.x = sw;
-              limbs.rightLeg.rotation.x = -sw;
-              limbs.rightArm.rotation.x = sw * 0.6;
+              paxBob = animateHumanLocomotion(limbs, wp.walkPhase, 4.2, { dt });
             }
           }
         }
       }
 
       const groundY = getSurfaceY(wp.x);
-      wp.mesh.position.set(wp.x, groundY, wp.z);
+      wp.mesh.position.set(wp.x, groundY + paxBob, wp.z);
 
       if (Math.abs(wp.z) > 195) {
         scene.remove(wp.mesh);
@@ -6672,18 +6691,15 @@ export function createBaperRastaEngine(
       const targetGroundY = getSurfaceY(ca.x);
       ca.y += (targetGroundY - ca.y) * Math.min(1, 14 * dt);
 
-      ca.walkPhase += ca.speed * 1.45 * dt;
-      const bob = Math.abs(Math.sin(ca.walkPhase)) * 0.14;
-      ca.mesh.position.set(ca.x, ca.y + bob, ca.z);
-
+      ca.walkPhase += ca.speed * 1.25 * dt;
       const limbs = ca.mesh.userData.limbs as AvatarLimbs | undefined;
-      if (limbs) {
-        const sw = Math.sin(ca.walkPhase) * 0.72;
-        limbs.leftLeg.rotation.x = sw;
-        limbs.rightLeg.rotation.x = -sw;
-        limbs.leftArm.rotation.x = -sw * 0.75;
-        limbs.rightArm.rotation.x = 1.05 + sw * 0.45;
-      }
+      const bob = limbs
+        ? animateHumanLocomotion(limbs, ca.walkPhase, ca.speed, {
+            dt,
+            rightArmOverride: 1.05 + Math.sin(ca.walkPhase) * 0.45,
+          })
+        : 0;
+      ca.mesh.position.set(ca.x, ca.y + bob, ca.z);
 
       if (dist < 6.5) closeChasers++;
       else if (dist < 22) nearChasers++;
@@ -7721,15 +7737,27 @@ export function createBaperRastaEngine(
   canvas.addEventListener('webglcontextlost', onContextLost);
   canvas.addEventListener('webglcontextrestored', onContextRestored);
 
+  let orientTimerA: ReturnType<typeof setTimeout> | null = null;
+  let orientTimerB: ReturnType<typeof setTimeout> | null = null;
+
   const onResize = () => {
     const w = mountEl.clientWidth || window.innerWidth;
     const h = mountEl.clientHeight || window.innerHeight;
     camera.aspect = w / Math.max(1, h);
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(calcTargetPixelRatio(w, h));
     renderer.setSize(w, h, false);
   };
+  const onOrientationChange = () => {
+    onResize();
+    if (orientTimerA) clearTimeout(orientTimerA);
+    if (orientTimerB) clearTimeout(orientTimerB);
+    orientTimerA = setTimeout(onResize, 120);
+    orientTimerB = setTimeout(onResize, 320);
+  };
   window.addEventListener('resize', onResize);
-  window.addEventListener('orientationchange', onResize);
+  window.addEventListener('orientationchange', onOrientationChange);
+  window.visualViewport?.addEventListener('resize', onResize);
   const resizeObserver =
     typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => onResize()) : null;
   resizeObserver?.observe(mountEl);
@@ -7883,8 +7911,11 @@ export function createBaperRastaEngine(
         inVehicle: false,
       });
 
+      if (orientTimerA) clearTimeout(orientTimerA);
+      if (orientTimerB) clearTimeout(orientTimerB);
       window.removeEventListener('resize', onResize);
-      window.removeEventListener('orientationchange', onResize);
+      window.removeEventListener('orientationchange', onOrientationChange);
+      window.visualViewport?.removeEventListener('resize', onResize);
       window.removeEventListener('blur', onWindowBlur);
       resizeObserver?.disconnect();
       window.removeEventListener('keydown', onKeyDown);
