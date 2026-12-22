@@ -103,36 +103,6 @@ const SOUND_BOMB_LINES = [
   '😎 লাইসেন্স নাই, কনফিডেন্স আছে!',
 ];
 
-/**
- * Fixed camera presets for previewing the campus, e.g. `?view=campus-aerial`.
- * World coordinates: the road runs along z, the JUST campus group sits east
- * of it (x > 10) with the main gate near z = -34 at rest.
- */
-const PREVIEW_VIEWS: Record<
-  string,
-  { pos: [number, number, number]; look: [number, number, number] }
-> = {
-  'campus-aerial': { pos: [-92, 132, -128], look: [72, 0, -52] },
-  academic: { pos: [-16, 27, -2], look: [42, 15, -17] },
-  'library-admin': { pos: [24, 19, -52], look: [94, 12, -77] },
-  'mosque-halls': { pos: [-24, 22, -122], look: [58, 10, -94] },
-  halls: { pos: [28, 27, 60], look: [52, 10, 14] },
-  gate: { pos: [-8, 10, -80], look: [20, 7, -27] },
-  // Roadside strip outside campus, gate -> Ambottola (আম্বটতলা).
-  // North shops sit at world x ~= -11, gate at z = -34, Ambottola
-  // junction near z = -574 in the compressed playable world.
-  'roadside-gate': { pos: [-1, 7.5, 8], look: [-14, 5, -98] },
-  'roadside-mid': { pos: [-72, 58, -318], look: [10, 0, -438] },
-  'roadside-ambottola': { pos: [-47, 31, -490], look: [6, 2, -602] },
-  'roadside-aerial': { pos: [-255, 265, -292], look: [4, 0, -322] },
-};
-
-function getPreviewView(): (typeof PREVIEW_VIEWS)[string] | null {
-  if (typeof window === 'undefined') return null;
-  const view = new URLSearchParams(window.location.search).get('view');
-  return view ? (PREVIEW_VIEWS[view] ?? null) : null;
-}
-
 const STORAGE_KEY = 'baper_rasta_jashore_best_loss';
 const SEAT_STORAGE_KEY = 'baper_rasta_seat_offset';
 // Bangladesh Left-Hand Traffic (বামে চলুন):
@@ -536,18 +506,7 @@ export function createBaperRastaEngine(
 
   const initW = mountEl.clientWidth || window.innerWidth;
   const initH = mountEl.clientHeight || window.innerHeight;
-  const previewView = getPreviewView();
-  const camera = new THREE.PerspectiveCamera(
-    60,
-    initW / Math.max(1, initH),
-    0.1,
-    previewView ? 2600 : 235
-  );
-  if (previewView) {
-    scene.fog = new THREE.FogExp2(0xc8dff2, 0.0011);
-    camera.position.set(...previewView.pos);
-    camera.lookAt(...previewView.look);
-  }
+  const camera = new THREE.PerspectiveCamera(60, initW / Math.max(1, initH), 0.1, 235);
 
   const renderer = new THREE.WebGLRenderer({
     antialias: !isSoftwareGl,
@@ -4539,16 +4498,6 @@ export function createBaperRastaEngine(
     if (justCampusGroup && justCampusGroup.position.z > -85 && justCampusGroup.position.z < 12) {
       return '🏛️ ডান পাশে যবিপ্রবি গেট খোলা আছে — ডানে ঘুরে ভেতরে ঢুকুন!';
     }
-    if (justCampusGroup) {
-      // East distance from the main gate along the roadside strip
-      // (gate -> Ambottola); campus group scrolls +z as the player drives east.
-      const eastFromGate = -(justCampusGroup.position.z + 34);
-      if (eastFromGate > 500) return '🏪 আম্বটতলা বাজার মোড় (Ambottola Bazar Mor)';
-      if (eastFromGate > 400) return '🕌 আম্বটতলা ঈদগাহ ময়দান · মেস এলাকা';
-      if (eastFromGate > 290) return '🐟 ফিশারিজ গবেষণা পুকুর · স্বপ্নবিলাস রেস্তোরাঁ';
-      if (eastFromGate > 190) return '🏠 ছাত্রাবাস / মেস এলাকা · ধানক্ষেত';
-      if (eastFromGate > 60) return '☕ Plan-B · Breaktime · স্বাধীনতা সড়ক';
-    }
     return null;
   }
 
@@ -7904,13 +7853,6 @@ export function createBaperRastaEngine(
     }
 
     updateCamera(dt);
-    if (previewView) {
-      camera.up.set(0, 1, 0);
-      camera.position.set(...previewView.pos);
-      camera.lookAt(...previewView.look);
-      if (scene.fog instanceof THREE.FogExp2) scene.fog.density = 0.0011;
-      if (justCampusGroup) justCampusGroup.position.z = -34;
-    }
     updateTrafficHeadlightBeams(currentNightFactor, now * 0.001);
     skySystem.syncToCamera(camera.position, now * 0.001);
     renderer.render(scene, camera);

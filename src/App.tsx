@@ -771,19 +771,6 @@ export default function App() {
     });
   }
 
-  // Preview camera presets (?view=roadside-gate etc.) render canvas only,
-  // so screenshots show the world without HUD chrome.
-  const isPreviewView =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).has('view');
-  if (isPreviewView) {
-    return (
-      <div className="w-full h-[100dvh] bg-[#0a0c12] overflow-hidden">
-        <div ref={canvasMountRef} className="w-full h-full" />
-      </div>
-    );
-  }
-
   return (
     <div className="w-full h-[100dvh] sm:max-w-[1280px] mx-auto flex flex-col p-0 sm:p-1.5 gap-0 sm:gap-1 bg-[#0a0c12] text-white overflow-hidden [@media(max-height:480px)]:!p-0 [@media(max-height:480px)]:!gap-0 [@media(max-height:480px)]:!max-w-none">
       {/* COMPACT TOP HUD BAR */}
