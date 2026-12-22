@@ -118,6 +118,13 @@ const PREVIEW_VIEWS: Record<
   'mosque-halls': { pos: [-24, 22, -122], look: [58, 10, -94] },
   halls: { pos: [28, 27, 60], look: [52, 10, 14] },
   gate: { pos: [-8, 10, -80], look: [20, 7, -27] },
+  // Roadside strip outside campus, gate -> Ambottola (আম্বটতলা).
+  // North shops sit at world x ~= -11, gate at z = -34, Ambottola
+  // junction near z = -574 in the compressed playable world.
+  'roadside-gate': { pos: [-1, 7.5, 8], look: [-14, 5, -98] },
+  'roadside-mid': { pos: [-72, 58, -318], look: [10, 0, -438] },
+  'roadside-ambottola': { pos: [-47, 31, -490], look: [6, 2, -602] },
+  'roadside-aerial': { pos: [-255, 265, -292], look: [4, 0, -322] },
 };
 
 function getPreviewView(): (typeof PREVIEW_VIEWS)[string] | null {
@@ -4531,6 +4538,16 @@ export function createBaperRastaEngine(
     }
     if (justCampusGroup && justCampusGroup.position.z > -85 && justCampusGroup.position.z < 12) {
       return '🏛️ ডান পাশে যবিপ্রবি গেট খোলা আছে — ডানে ঘুরে ভেতরে ঢুকুন!';
+    }
+    if (justCampusGroup) {
+      // East distance from the main gate along the roadside strip
+      // (gate -> Ambottola); campus group scrolls +z as the player drives east.
+      const eastFromGate = -(justCampusGroup.position.z + 34);
+      if (eastFromGate > 500) return '🏪 আম্বটতলা বাজার মোড় (Ambottola Bazar Mor)';
+      if (eastFromGate > 400) return '🕌 আম্বটতলা ঈদগাহ ময়দান · মেস এলাকা';
+      if (eastFromGate > 290) return '🐟 ফিশারিজ গবেষণা পুকুর · স্বপ্নবিলাস রেস্তোরাঁ';
+      if (eastFromGate > 190) return '🏠 ছাত্রাবাস / মেস এলাকা · ধানক্ষেত';
+      if (eastFromGate > 60) return '☕ Plan-B · Breaktime · স্বাধীনতা সড়ক';
     }
     return null;
   }
