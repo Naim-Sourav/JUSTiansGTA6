@@ -103,6 +103,29 @@ const SOUND_BOMB_LINES = [
   '😎 লাইসেন্স নাই, কনফিডেন্স আছে!',
 ];
 
+/**
+ * Fixed camera presets for previewing the campus, e.g. `?view=campus-aerial`.
+ * World coordinates: the road runs along z, the JUST campus group sits east
+ * of it (x > 10) with the main gate near z = -34 at rest.
+ */
+const PREVIEW_VIEWS: Record<
+  string,
+  { pos: [number, number, number]; look: [number, number, number] }
+> = {
+  'campus-aerial': { pos: [-92, 132, -128], look: [72, 0, -52] },
+  academic: { pos: [-16, 27, -2], look: [42, 15, -17] },
+  'library-admin': { pos: [24, 19, -52], look: [94, 12, -77] },
+  'mosque-halls': { pos: [-24, 22, -122], look: [58, 10, -94] },
+  halls: { pos: [28, 27, 60], look: [52, 10, 14] },
+  gate: { pos: [-8, 10, -80], look: [20, 7, -27] },
+};
+
+function getPreviewView(): (typeof PREVIEW_VIEWS)[string] | null {
+  if (typeof window === 'undefined') return null;
+  const view = new URLSearchParams(window.location.search).get('view');
+  return view ? (PREVIEW_VIEWS[view] ?? null) : null;
+}
+
 const STORAGE_KEY = 'baper_rasta_jashore_best_loss';
 const SEAT_STORAGE_KEY = 'baper_rasta_seat_offset';
 // Bangladesh Left-Hand Traffic (বামে চলুন):
@@ -506,7 +529,18 @@ export function createBaperRastaEngine(
 
   const initW = mountEl.clientWidth || window.innerWidth;
   const initH = mountEl.clientHeight || window.innerHeight;
-  const camera = new THREE.PerspectiveCamera(60, initW / Math.max(1, initH), 0.1, 235);
+  const previewView = getPreviewView();
+  const camera = new THREE.PerspectiveCamera(
+    60,
+    initW / Math.max(1, initH),
+    0.1,
+    previewView ? 2600 : 235
+  );
+  if (previewView) {
+    scene.fog = new THREE.FogExp2(0xc8dff2, 0.0011);
+    camera.position.set(...previewView.pos);
+    camera.lookAt(...previewView.look);
+  }
 
   const renderer = new THREE.WebGLRenderer({
     antialias: !isSoftwareGl,
@@ -7853,6 +7887,13 @@ export function createBaperRastaEngine(
     }
 
     updateCamera(dt);
+    if (previewView) {
+      camera.up.set(0, 1, 0);
+      camera.position.set(...previewView.pos);
+      camera.lookAt(...previewView.look);
+      if (scene.fog instanceof THREE.FogExp2) scene.fog.density = 0.0011;
+      if (justCampusGroup) justCampusGroup.position.z = -34;
+    }
     updateTrafficHeadlightBeams(currentNightFactor, now * 0.001);
     skySystem.syncToCamera(camera.position, now * 0.001);
     renderer.render(scene, camera);

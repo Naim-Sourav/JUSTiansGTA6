@@ -110,6 +110,14 @@ import {
   getInteriorFloorTexture,
   getInteriorLeatherTexture,
 } from './textures';
+import {
+  addAdamya71,
+  addShaheedMinar,
+  campusRoofColor,
+  createBuildingSignTexture,
+  createCampusFacadeTexture,
+  type CampusBuildingKind,
+} from './campusBuildings';
 import { tagDamagePart } from './damage';
 import type { DoorSpec, SubHull } from './types';
 
@@ -1061,6 +1069,133 @@ function addCampusLabel(
   sign.position.set(x, y, z);
   sign.rotation.y = rotY;
   parent.add(sign);
+}
+
+// --- Detailed JUST campus buildings (stylised in-game layout) -------------
+// The playable campus is a compressed layout inside buildJustUniversityGate:
+// local +x runs along the road frontage, local -z goes into the campus, and
+// building fronts face local +z (toward the gate). Facade textures, signboards
+// and identification come from campusBuildings.ts, which also drives the
+// OSM-footprint world in osmWorld.ts.
+
+function campusFacadeMat(
+  kind: CampusBuildingKind,
+  floors: number,
+  width: number
+): THREE.MeshLambertMaterial {
+  const tex = createCampusFacadeTexture(kind, floors).clone();
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.repeat.set(Math.max(1, Math.round(width / 3.6)), 1);
+  tex.needsUpdate = true;
+  return new THREE.MeshLambertMaterial({ map: tex });
+}
+
+/** Box building with window-grid facades on the sides and a plain roof. */
+function campusBox(
+  w: number,
+  h: number,
+  d: number,
+  kind: CampusBuildingKind,
+  floors: number
+): THREE.Mesh {
+  const roof = new THREE.MeshLambertMaterial({ color: campusRoofColor(kind) });
+  const side = campusFacadeMat(kind, floors, d);
+  const front = campusFacadeMat(kind, floors, w);
+  return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [
+    side,
+    side,
+    roof,
+    roof,
+    front,
+    front,
+  ]);
+}
+
+/** Bengali + English name board, facing local +z unless rotated. */
+function addBuildingSign(
+  parent: THREE.Group,
+  nameBn: string,
+  nameEn: string,
+  x: number,
+  y: number,
+  z: number,
+  w = 11,
+  rotY = 0
+): void {
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, w * 0.14),
+    new THREE.MeshBasicMaterial({
+      map: createBuildingSignTexture(nameBn, nameEn),
+      side: THREE.DoubleSide,
+    })
+  );
+  sign.position.set(x, y, z);
+  sign.rotation.y = rotY;
+  parent.add(sign);
+}
+
+/** Entrance canopy on slim columns with steps, front facing local +z. */
+function addPortico(
+  parent: THREE.Group,
+  x: number,
+  zFront: number,
+  width = 7,
+  canopyY = 4.4
+): void {
+  const cream = new THREE.MeshLambertMaterial({ color: 0xf3ead8 });
+  const terra = new THREE.MeshLambertMaterial({ color: 0xb45309 });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x1f2937 });
+  const door = new THREE.Mesh(new THREE.BoxGeometry(width * 0.62, 3.4, 0.18), dark);
+  door.position.set(x, 1.7, zFront + 0.06);
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(width, 0.32, 2.6), terra);
+  canopy.position.set(x, canopyY, zFront + 1.25);
+  parent.add(door, canopy);
+  for (const dx of [-width / 2 + 0.35, width / 2 - 0.35]) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, canopyY, 8), cream);
+    col.position.set(x + dx, canopyY / 2, zFront + 2.35);
+    parent.add(col);
+  }
+  for (let i = 0; i < 3; i++) {
+    const step = new THREE.Mesh(
+      new THREE.BoxGeometry(width * 0.8, 0.16, 0.55),
+      cream
+    );
+    step.position.set(x, 0.1 + i * 0.15, zFront + 2.9 - i * 0.5);
+    parent.add(step);
+  }
+}
+
+/** Parapet slab, rooftop stair core, water tank and optional solar panels. */
+function addRoofKit(
+  parent: THREE.Group,
+  x: number,
+  roofY: number,
+  z: number,
+  w: number,
+  d: number,
+  solar = false
+): void {
+  const cream = new THREE.MeshLambertMaterial({ color: 0xe8dcc4 });
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.45, d + 0.5), cream);
+  slab.position.set(x, roofY + 0.18, z);
+  const core = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.3, 3.0), cream);
+  core.position.set(x - w / 4, roofY + 1.3, z);
+  const tank = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.05, 1.05, 1.5, 12),
+    new THREE.MeshLambertMaterial({ color: 0x22262b })
+  );
+  tank.position.set(x + w / 4, roofY + 1.05, z - d / 5);
+  parent.add(slab, core, tank);
+  if (solar) {
+    const panelMat = new THREE.MeshLambertMaterial({ color: 0x1d4e89 });
+    const count = Math.max(2, Math.floor(w / 3.4));
+    for (let i = 0; i < count; i++) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.12, 1.9), panelMat);
+      panel.position.set(x - w / 2 + 2 + i * 3.4, roofY + 0.85, z + d / 4);
+      panel.rotation.x = -0.32;
+      parent.add(panel);
+    }
+  }
 }
 
 function createCatenaryWire(
@@ -5783,6 +5918,15 @@ export function buildJustUniversityGate(
   pitchedRoofR.rotation.x = -0.28;
   blueRoofBldg.add(pitchedRoofL, pitchedRoofR);
   grp.add(blueRoofBldg);
+  addBuildingSign(
+    grp,
+    'বীর শ্রেষ্ঠ হামিদুর রহমান জিমনেসিয়াম',
+    'Bir Sreshtho Hamidur Rahman Gymnasium',
+    -118,
+    9.7,
+    -1.5,
+    21
+  );
 
   // A7. GIANT 6-STORY RED-TERRACOTTA & WHITE GRID ACADEMIC BUILDING (-144 to -202, 03:15-03:20, 03:39-03:48, 04:05-04:14)
   addBrickFenceSpan(-202, -144);
@@ -6698,69 +6842,86 @@ export function buildJustUniversityGate(
   });
   addCampusLabel(grp, 'যবিপ্রবি খেলার মাঠ', -24, 4.2, -13, 9, 1.6, 0, '#14532d', '#fef08a');
 
-  // 2. CAFETERIA
+  // 2. TSC & CAFETERIA (terracotta/cream, glass front, slanted roof slab)
   const cafeMat = new THREE.MeshLambertMaterial({ color: 0xf5ebe0 });
   const cafeRoofMat = new THREE.MeshLambertMaterial({ color: 0xd97706 });
-  const cafeMain = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 5.8, 4.4, 16), cafeMat);
-  cafeMain.position.set(13.5, 2.2, -11.5);
-  const cafeWing = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.4, 3.8, 14), cafeMat);
-  cafeWing.position.set(18.2, 1.9, -13.5);
-  const cafeRoof = new THREE.Mesh(new THREE.CylinderGeometry(6.0, 6.0, 0.4, 16), cafeRoofMat);
-  cafeRoof.position.set(13.5, 4.5, -11.5);
-  grp.add(cafeMain, cafeWing, cafeRoof);
-  addCampusLabel(grp, 'ক্যাফেটেরিয়া', 13.5, 5.6, -6.0, 6.2, 1.3, 0, '#9a3412', '#fef08a');
+  const cafeMain = campusBox(13, 8.6, 9, 'generic', 2);
+  cafeMain.position.set(13.5, 4.3, -12.5);
+  const cafeWing = campusBox(8, 6.4, 7, 'generic', 2);
+  cafeWing.position.set(22.5, 3.2, -14.5);
+  const cafeRoof = new THREE.Mesh(new THREE.BoxGeometry(14.2, 0.45, 10.2), cafeRoofMat);
+  cafeRoof.position.set(13.5, 8.85, -12.5);
+  cafeRoof.rotation.z = 0.045;
+  const cafeGlass = new THREE.Mesh(
+    new THREE.BoxGeometry(10.5, 3.1, 0.22),
+    new THREE.MeshLambertMaterial({ color: 0x2b4a5e })
+  );
+  cafeGlass.position.set(13.5, 2.5, -7.9);
+  grp.add(cafeMain, cafeWing, cafeRoof, cafeGlass);
+  addPortico(grp, 13.5, -8.0, 8, 5.2);
+  addBuildingSign(grp, 'টিএসসি ও ক্যাফেটেরিয়া', 'TSC & Cafeteria', 13.5, 7.3, -7.85, 11);
+  void cafeMat;
 
-  // 3. ACADEMIC BUILDING COMPLEX (visible straight through the gate: orange & white facade!)
+  // 2b. SHAHEED MINAR just inside the gate, west of the entry road
+  addShaheedMinar(grp, -16, -8, { geos: [], mats: [], texs: [] });
+  addCampusLabel(grp, 'শহীদ মিনার', -16, 8.6, -8, 7, 1.3, 0, '#7f1d1d', '#ffffff');
+
+  // 3. KAZI NAZRUL ISLAM ACADEMIC BUILDING (first academic building, 8 floors,
+  // solar panels on the roof; visible straight through the gate)
   const acadBrickMat = new THREE.MeshLambertMaterial({ map: createTerracottaWallTexture(2, 6) });
-  const acadGrp = new THREE.Group();
-  const acadBody = new THREE.Mesh(
-    new THREE.BoxGeometry(15.5, 17.5, 11.5),
-    new THREE.MeshLambertMaterial({ color: 0xf1f5f9 })
+  const kaziNazrul = campusBox(17, 25.5, 11.5, 'academic', 8);
+  kaziNazrul.position.set(20.5, 12.75, -42);
+  grp.add(kaziNazrul);
+  addRoofKit(grp, 20.5, 25.5, -42, 17, 11.5, true);
+  addPortico(grp, 20.5, -36.25, 9, 5.0);
+  addBuildingSign(
+    grp,
+    'জাতীয় কবি কাজী নজরুল ইসলাম একাডেমিক ভবন',
+    'Kazi Nazrul Islam Academic Building',
+    20.5,
+    22.6,
+    -36.1,
+    15.5
   );
-  acadBody.position.y = 8.75;
-  acadGrp.add(acadBody);
-  const orangeFacadeMat = new THREE.MeshLambertMaterial({ color: 0xd97343 });
-  for (let fl = 0; fl < 6; fl++) {
-    const fy = 2.4 + fl * 2.55;
-    const brickBand = new THREE.Mesh(new THREE.BoxGeometry(9.6, 1.85, 0.24), orangeFacadeMat);
-    brickBand.position.set(-1.4, fy, 5.82);
-    const winBay = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.65, 0.24), pickBuildingWindowMat());
-    winBay.position.set(4.8, fy, 5.82);
-    acadGrp.add(brickBand, winBay);
-  }
-  acadGrp.position.set(19.5, 0, -40);
-  grp.add(acadGrp);
-  addCampusLabel(grp, 'একাডেমিক ভবন', 19.5, 19.0, -34, 9.5, 1.8, 0, '#1e3a8a', '#ffffff');
 
-  // Visible orange-and-white multi-story campus building directly behind gate right-wing (01:09, 01:14)
-  const gateBackdropBldg = new THREE.Group();
-  gateBackdropBldg.position.set(11.5, 0, -18.5);
-  const gbHall = new THREE.Mesh(
-    new THREE.BoxGeometry(14, 15.5, 8.5),
-    new THREE.MeshLambertMaterial({ color: 0xf8fafc })
+  // 3b. SIR JAGADISH CHANDRA BOSE ACADEMIC BUILDING (engineering academic
+  // building, 10 floors, behind the gate right wing)
+  const sirJagadish = campusBox(14.5, 31.5, 9, 'academic', 10);
+  sirJagadish.position.set(12.5, 15.75, -21.5);
+  grp.add(sirJagadish);
+  addRoofKit(grp, 12.5, 31.5, -21.5, 14.5, 9);
+  addPortico(grp, 12.5, -17.0, 8, 5.0);
+  addBuildingSign(
+    grp,
+    'স্যার জগদীশ চন্দ্র বসু একাডেমিক ভবন',
+    'Sir Jagadish Chandra Bose Academic Building',
+    12.5,
+    28.4,
+    -16.85,
+    13.5
   );
-  gbHall.position.y = 7.75;
-  gateBackdropBldg.add(gbHall);
-  for (let fl = 0; fl < 5; fl++) {
-    const band = new THREE.Mesh(new THREE.BoxGeometry(14.3, 1.45, 8.7), orangeFacadeMat);
-    band.position.y = 2.2 + fl * 2.85;
-    gateBackdropBldg.add(band);
-  }
-  grp.add(gateBackdropBldg);
 
-  // 4. SHAHID MOSHIUR RAHMAN HALL
-  const smrMat = new THREE.MeshLambertMaterial({ color: 0xede5d8 });
-  const smrTrim = new THREE.MeshLambertMaterial({ color: 0xb45309 });
-  const smrNorth = new THREE.Mesh(new THREE.BoxGeometry(20, 13, 5.5), smrMat);
-  smrNorth.position.set(57, 6.5, -50);
-  const smrSouth = new THREE.Mesh(new THREE.BoxGeometry(20, 13, 5.5), smrMat);
-  smrSouth.position.set(57, 6.5, -24);
-  const smrEast = new THREE.Mesh(new THREE.BoxGeometry(5.8, 13, 31.5), smrMat);
-  smrEast.position.set(64.2, 6.5, -37);
-  const smrRoofTrim = new THREE.Mesh(new THREE.BoxGeometry(20.4, 0.5, 5.8), smrTrim);
-  smrRoofTrim.position.set(57, 13.1, -24);
-  grp.add(smrNorth, smrSouth, smrEast, smrRoofTrim);
-  addCampusLabel(grp, 'শহীদ মসিউর রহমান হল', 55, 14.5, -21, 11.5, 1.8, -Math.PI / 2, '#7c2d12', '#fef08a');
+  // 4. SHAHEED MOSHIUR RAHMAN HALL (five-storey courtyard hall)
+  const smrNorth = campusBox(20, 16, 5.5, 'hall', 5);
+  smrNorth.position.set(57, 8, -50);
+  const smrSouth = campusBox(20, 16, 5.5, 'hall', 5);
+  smrSouth.position.set(57, 8, -24);
+  const smrEast = campusBox(5.8, 16, 31.5, 'hall', 5);
+  smrEast.position.set(64.2, 8, -37);
+  const smrWest = campusBox(5.8, 16, 20, 'hall', 5);
+  smrWest.position.set(49.8, 8, -37);
+  grp.add(smrNorth, smrSouth, smrEast, smrWest);
+  addRoofKit(grp, 57, 16, -24, 20, 5.5);
+  addPortico(grp, 57, -21.25, 8, 4.8);
+  addBuildingSign(
+    grp,
+    'শহীদ মশিয়ুর রহমান হল',
+    'Shaheed Moshiur Rahman Hall',
+    57,
+    13.8,
+    -21.1,
+    13
+  );
 
   // 5. FISHERIES & RESEARCH PONDS
   const pondMat = new THREE.MeshLambertMaterial({
@@ -6780,122 +6941,204 @@ export function buildJustUniversityGate(
   grp.add(resPond);
   addCampusLabel(grp, 'গবেষণা পুকুর', 17, 2.8, -67, 7, 1.4, 0, '#0284c7', '#ffffff');
 
-  const triWingA = new THREE.Mesh(new THREE.BoxGeometry(22, 11, 4.8), new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }));
-  triWingA.position.set(24, 5.5, -88);
-  const triWingB = new THREE.Mesh(new THREE.BoxGeometry(22, 11, 4.8), new THREE.MeshLambertMaterial({ color: 0xdbeafe }));
-  triWingB.position.set(22, 5.5, -98);
-  triWingB.rotation.y = 0.62;
-  grp.add(triWingA, triWingB);
+  // 5b. TAPOSI RABEYA HALL (five-storey female students' hall, angled wings)
+  const taposiA = campusBox(22, 16, 5.2, 'hall', 5);
+  taposiA.position.set(24, 8, -88);
+  const taposiB = campusBox(22, 16, 5.2, 'hall', 5);
+  taposiB.position.set(22, 8, -98);
+  taposiB.rotation.y = 0.62;
+  grp.add(taposiA, taposiB);
+  addRoofKit(grp, 24, 16, -88, 22, 5.2);
+  addPortico(grp, 24, -85.4, 8, 4.8);
+  addBuildingSign(grp, 'তাপসী রাবেয়া হল', 'Taposi Rabeya Hall', 24, 13.8, -85.25, 12);
 
-  // 6. ADOMO EKATTOR
-  const plaza = new THREE.Mesh(
-    new THREE.CylinderGeometry(5.2, 5.8, 0.65, 6),
-    new THREE.MeshLambertMaterial({ color: 0xd6d3d1 })
+  // 5c. MUNSHI MEHERULLAH HALL (newer ten-storey male students' hall)
+  const meherullah = campusBox(17, 31, 10.5, 'hall', 10);
+  meherullah.position.set(40, 15.5, -112);
+  grp.add(meherullah);
+  addRoofKit(grp, 40, 31, -112, 17, 10.5);
+  addPortico(grp, 40, -106.75, 8, 5.0);
+  addBuildingSign(
+    grp,
+    'মুন্সী মেহেরুল্লাহ হল',
+    'Munshi Meherullah Hall',
+    40,
+    28,
+    -106.6,
+    13
   );
-  plaza.position.set(-24, 0.35, -74);
-  const pedestal = new THREE.Mesh(
-    new THREE.BoxGeometry(3.2, 1.8, 3.2),
-    new THREE.MeshLambertMaterial({ color: 0x991b1b })
-  );
-  pedestal.position.set(-24, 1.5, -74);
-  const sculpture = new THREE.Mesh(
-    new THREE.ConeGeometry(1.15, 4.6, 5),
-    new THREE.MeshLambertMaterial({ color: 0xd97706 })
-  );
-  sculpture.position.set(-24, 4.7, -74);
-  grp.add(plaza, pedestal, sculpture);
-  addCampusLabel(grp, 'অদম্য একাত্তর', -24, 7.6, -74, 7.2, 1.4, 0, '#7f1d1d', '#fde047');
 
-  // 7. CENTRAL LIBRARY
-  const libMat = new THREE.MeshLambertMaterial({ color: 0xf3ead8 });
-  const libBase = new THREE.Mesh(new THREE.BoxGeometry(19, 8.5, 4.2), libMat);
-  libBase.position.set(-45, 4.25, -70);
-  const libLeft = new THREE.Mesh(new THREE.BoxGeometry(16, 8.5, 4.0), libMat);
-  libLeft.position.set(-50, 4.25, -77);
+  // 6. ADAMYA 71 (sculpture in front of the Administrative Building)
+  addAdamya71(grp, -24, -74, { geos: [], mats: [], texs: [] });
+  addCampusLabel(grp, 'অদম্য একাত্তর', -24, 8.4, -74, 7.2, 1.4, 0, '#7f1d1d', '#fde047');
+
+  // 7. MICHAEL MADHUSUDAN DUTTA CENTRAL LIBRARY (six-storey, curved wings)
+  const libBase = campusBox(20, 19, 5, 'library', 6);
+  libBase.position.set(-45, 9.5, -70);
+  const libLeft = campusBox(16, 19, 4.6, 'library', 6);
+  libLeft.position.set(-51, 9.5, -78);
   libLeft.rotation.y = -0.92;
-  const libRight = new THREE.Mesh(new THREE.BoxGeometry(16, 8.5, 4.0), libMat);
-  libRight.position.set(-40, 4.25, -77);
+  const libRight = campusBox(16, 19, 4.6, 'library', 6);
+  libRight.position.set(-39, 9.5, -78);
   libRight.rotation.y = 0.92;
   grp.add(libBase, libLeft, libRight);
-  addCampusLabel(grp, 'সেন্ট্রাল লাইব্রেরি', -45, 9.8, -67.5, 9, 1.6, 0, '#1e293b', '#facc15');
+  addRoofKit(grp, -45, 19, -70, 20, 5);
+  addPortico(grp, -45, -67.5, 9, 5.4);
+  addBuildingSign(
+    grp,
+    'মাইকেল মধুসূদন দত্ত কেন্দ্রীয় গ্রন্থাগার',
+    'Michael Madhusudan Dutta Central Library',
+    -45,
+    16.4,
+    -67.35,
+    16
+  );
 
-  // 8. ADMINISTRATIVE BUILDING
+  // 8. ADMINISTRATIVE BUILDING (five-storey courtyard block, diamond plan)
   const adminGrp = new THREE.Group();
-  const adminMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
-  const aSide1 = new THREE.Mesh(new THREE.BoxGeometry(16, 11.5, 3.6), adminMat);
-  aSide1.position.set(0, 5.75, 6.2);
-  const aSide2 = aSide1.clone();
-  aSide2.position.z = -6.2;
-  const aSide3 = new THREE.Mesh(new THREE.BoxGeometry(3.6, 11.5, 16), adminMat);
-  aSide3.position.set(6.2, 5.75, 0);
-  const aSide4 = aSide3.clone();
-  aSide4.position.x = -6.2;
+  const aSide1 = campusBox(16, 16, 3.8, 'admin', 5);
+  aSide1.position.set(0, 8, 6.2);
+  const aSide2 = campusBox(16, 16, 3.8, 'admin', 5);
+  aSide2.position.set(0, 8, -6.2);
+  const aSide3 = campusBox(3.8, 16, 16, 'admin', 5);
+  aSide3.position.set(6.2, 8, 0);
+  const aSide4 = campusBox(3.8, 16, 16, 'admin', 5);
+  aSide4.position.set(-6.2, 8, 0);
   adminGrp.add(aSide1, aSide2, aSide3, aSide4);
-  adminGrp.position.set(-37, 0, -96);
+  adminGrp.position.set(-37, 0, -98);
   adminGrp.rotation.y = Math.PI / 4;
   grp.add(adminGrp);
-  addCampusLabel(grp, 'প্রশাসনিক ভবন', -37, 13.0, -87, 9.5, 1.7, 0, '#0f172a', '#38bdf8');
+  addPortico(grp, -37, -86.5, 8, 5.0);
+  addBuildingSign(
+    grp,
+    'প্রশাসনিক ভবন',
+    'Administrative Building',
+    -37,
+    14.6,
+    -86.2,
+    12
+  );
 
   // 9. MEDICAL CENTER
-  const medBody = new THREE.Mesh(
-    new THREE.BoxGeometry(14, 7.5, 8.5),
-    new THREE.MeshLambertMaterial({ color: 0xf8fafc })
-  );
-  medBody.position.set(-10, 3.75, -114);
+  const medBody = campusBox(14, 9.5, 8.5, 'generic', 3);
+  medBody.position.set(-10, 4.75, -114);
+  grp.add(medBody);
+  addRoofKit(grp, -10, 9.5, -114, 14, 8.5);
+  addPortico(grp, -10, -109.75, 7, 4.6);
   const crossV = new THREE.Mesh(
     new THREE.BoxGeometry(0.9, 2.8, 0.2),
     new THREE.MeshBasicMaterial({ color: 0xdc2626 })
   );
-  crossV.position.set(-10, 5.2, -109.6);
+  crossV.position.set(-15.5, 6.8, -109.6);
   const crossH = new THREE.Mesh(
     new THREE.BoxGeometry(2.8, 0.9, 0.2),
     new THREE.MeshBasicMaterial({ color: 0xdc2626 })
   );
-  crossH.position.set(-10, 5.2, -109.6);
-  grp.add(medBody, crossV, crossH);
-  addCampusLabel(grp, 'ডাঃ এম আর খান মেডিক্যাল', -10, 8.8, -109.5, 10.5, 1.6, 0, '#991b1b', '#ffffff');
-
-  // 10. BIOMEDICAL DEPT (set further back so -48..-66 Red Circle Monument opens to lawn!), TARAMON BIBI HALL & KAPOTAKKHO TOWER
-  const bioBldg = new THREE.Mesh(
-    new THREE.BoxGeometry(16, 9.5, 10),
-    new THREE.MeshLambertMaterial({ color: 0xf1e8d9 })
+  crossH.position.set(-15.5, 6.8, -109.6);
+  grp.add(crossV, crossH);
+  addBuildingSign(
+    grp,
+    'ডা. এম. আর. খান মেডিকেল সেন্টার',
+    'Dr. M. R. Khan Medical Centre',
+    -8.5,
+    8.2,
+    -109.6,
+    12
   );
-  bioBldg.position.set(-76, 4.75, -42);
+
+  // 10. CENTRAL MOSQUE (west side; low red-brick hall with pointed arches,
+  // matching the real building — no dome or minaret)
+  const mosque = campusBox(17, 7.5, 11, 'mosque', 2);
+  mosque.position.set(-60, 3.75, -24);
+  grp.add(mosque);
+  const mosqueParapet = new THREE.Mesh(
+    new THREE.BoxGeometry(17.7, 0.7, 11.7),
+    new THREE.MeshLambertMaterial({ color: 0xf3ead8 })
+  );
+  mosqueParapet.position.set(-60, 7.8, -24);
+  grp.add(mosqueParapet);
+  addPortico(grp, -60, -18.5, 10, 5.4);
+  addBuildingSign(grp, 'কেন্দ্রীয় মসজিদ', 'Central Mosque', -60, 6.4, -18.35, 10);
+  const crescentPost = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.09, 0.09, 1.6, 6),
+    new THREE.MeshLambertMaterial({ color: 0xd4af37 })
+  );
+  crescentPost.position.set(-60, 8.9, -18.8);
+  const crescent = new THREE.Mesh(
+    new THREE.TorusGeometry(0.55, 0.13, 8, 20, Math.PI * 1.45),
+    new THREE.MeshLambertMaterial({ color: 0xd4af37 })
+  );
+  crescent.position.set(-60, 10.1, -18.8);
+  crescent.rotation.z = Math.PI * 0.78;
+  grp.add(crescentPost, crescent);
+
+  // 10b. BIOMEDICAL DEPT, TARAMON BIBI HALL (ten-storey) & KAPOTAKKHO TOWER
+  const bioBldg = campusBox(16, 12.5, 10, 'academic', 4);
+  bioBldg.position.set(-76, 6.25, -46);
   grp.add(bioBldg);
-  addCampusLabel(grp, 'বায়োমেডিক্যাল ডিপার্টমেন্ট', -76, 10.6, -36.8, 10.5, 1.6, 0, '#1e3a8a', '#fef08a');
-
-  const taramonHall = new THREE.Mesh(
-    new THREE.BoxGeometry(14, 14, 10),
-    new THREE.MeshLambertMaterial({ color: 0xfde2e4 })
+  addRoofKit(grp, -76, 12.5, -46, 16, 10);
+  addPortico(grp, -76, -41, 7, 4.6);
+  addBuildingSign(
+    grp,
+    'বায়োমেডিক্যাল ইঞ্জিনিয়ারিং বিভাগ',
+    'Biomedical Engineering Department',
+    -76,
+    10.6,
+    -40.85,
+    13
   );
-  taramonHall.position.set(-72, 7, -96);
+
+  const taramonHall = campusBox(15, 31, 10.5, 'hall', 10);
+  taramonHall.position.set(-72, 15.5, -98);
   grp.add(taramonHall);
-  addCampusLabel(grp, 'বীরপ্রতীক তারামন বিবি হল', -72, 15.2, -90.8, 11, 1.7, 0, '#831843', '#ffffff');
-
-  const kapotakkho = new THREE.Mesh(
-    new THREE.BoxGeometry(26, 20, 11),
-    new THREE.MeshLambertMaterial({ color: 0xdce4ee })
+  addRoofKit(grp, -72, 31, -98, 15, 10.5);
+  addPortico(grp, -72, -92.75, 8, 5.0);
+  addBuildingSign(
+    grp,
+    'বীর প্রতীক তারামন বিবি হল',
+    'Bir Protik Taramon Bibi Hall',
+    -72,
+    28,
+    -92.6,
+    13
   );
-  kapotakkho.position.set(-96, 10, -112);
-  const kapoBand = new THREE.Mesh(new THREE.BoxGeometry(26.4, 2.2, 11.4), acadBrickMat);
-  kapoBand.position.set(-96, 18.2, -112);
-  grp.add(kapotakkho, kapoBand);
-  addCampusLabel(grp, 'কপোতাক্ষ টাওয়ার', -96, 21.5, -106.2, 11, 1.9, 0, '#0f172a', '#38bdf8');
+
+  const kapotakkho = campusBox(24, 31, 11, 'residential', 10);
+  kapotakkho.position.set(-96, 15.5, -112);
+  grp.add(kapotakkho);
+  addRoofKit(grp, -96, 31, -112, 24, 11);
+  addPortico(grp, -96, -106.5, 8, 5.0);
+  addBuildingSign(
+    grp,
+    'কপোতাক্ষ টাওয়ার (শিক্ষক-কর্মকর্তা আবাসন)',
+    'Kapotakkho Tower',
+    -96,
+    28,
+    -106.35,
+    14
+  );
+  void acadBrickMat;
 
   // 11. VC BUNGALOW, WEST POND & BERLIN ROAD
-  const vcBungalow = new THREE.Mesh(
-    new THREE.BoxGeometry(11, 5.5, 8),
-    new THREE.MeshLambertMaterial({ color: 0xfef3c7 })
-  );
-  vcBungalow.position.set(-114, 2.75, -82);
+  const vcBungalow = campusBox(11, 6.4, 8, 'generic', 2);
+  vcBungalow.position.set(-114, 3.2, -82);
   grp.add(vcBungalow);
-  addCampusLabel(grp, 'ভিসি বাংলো', -114, 6.6, -77.8, 6.5, 1.3, 0, '#365314', '#fef08a');
+  const vcRoof = new THREE.Mesh(
+    new THREE.ConeGeometry(8.6, 2.8, 4),
+    new THREE.MeshLambertMaterial({ color: 0x9a3412 })
+  );
+  vcRoof.position.set(-114, 7.8, -82);
+  vcRoof.rotation.y = Math.PI / 4;
+  vcRoof.scale.set(1, 1, 0.72);
+  grp.add(vcRoof);
+  addPortico(grp, -114, -78, 6, 4.0);
+  addBuildingSign(grp, 'ভিসি বাংলো', 'VC Bungalow', -114, 5.4, -77.85, 8);
 
-  const westPond = new THREE.Mesh(new THREE.PlaneGeometry(34, 26), pondMat);
+  const westPond = new THREE.Mesh(new THREE.PlaneGeometry(30, 22), pondMat);
   westPond.rotation.x = -Math.PI / 2;
-  westPond.position.set(-100, 0.16, -32);
+  westPond.position.set(-102, 0.16, -30);
   grp.add(westPond);
-  addCampusLabel(grp, 'বার্লিন রোড ও আরণ্যক পার্ক', -114, 3.8, -18, 11, 1.6, 0, '#14532d', '#fef08a');
+  addCampusLabel(grp, 'বার্লিন রোড ও আরণ্যক পার্ক', -114, 3.8, -16, 11, 1.6, 0, '#14532d', '#fef08a');
 
   // Campus trees (palms lining the gate entry road + krishnochura + green rain trees)
   const campusTrees: Array<[number, number, 'krishnochura' | 'raintree' | 'palm']> = [

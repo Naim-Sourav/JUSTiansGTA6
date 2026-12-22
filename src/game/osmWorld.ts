@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+// export.geojson: roads/buildings/water/playgrounds for the world bounds,
+// regenerated from OpenStreetMap data (© OpenStreetMap contributors, ODbL)
+// via the OSM API map endpoint for bbox
+// 89.115895,23.230078,89.137011,23.239468. Feature ids are OSM way/relation
+// ids so campus buildings can be identified in campusBuildings.ts.
 import rawGeoJson from '../../export.geojson?raw';
 import {
   buildBangladeshiTreeMesh,
@@ -12,6 +17,16 @@ import {
   createShopFacadeBannerTexture,
   createTerracottaWallTexture,
 } from './textures';
+import {
+  addAdamya71,
+  addCampusBuildingDetails,
+  addShaheedMinar,
+  CAMPUS_BUILDINGS,
+  campusRoofColor,
+  createCampusFacadeTexture,
+  DUPLICATE_FOOTPRINT_IDS,
+  type CampusBuildingInfo,
+} from './campusBuildings';
 
 export const GATE_LON = 89.1244975;
 export const GATE_LAT = 23.234773;
@@ -505,6 +520,32 @@ export function buildOsmOpenWorld(scene: THREE.Scene): OsmWorldInstance {
     gardenMat
   );
 
+  // Detailed campus facades: one shared material per building kind + floor
+  // count, so the whole campus reuses a handful of canvas textures.
+  const facadeMatCache = new Map<string, THREE.MeshLambertMaterial>();
+  const facadeMaterial = (info: CampusBuildingInfo): THREE.MeshLambertMaterial => {
+    const key = `${info.kind}_${info.floors}`;
+    let mat = facadeMatCache.get(key);
+    if (!mat) {
+      const tex = createCampusFacadeTexture(info.kind, info.floors);
+      mat = new THREE.MeshLambertMaterial({ map: tex });
+      facadeMatCache.set(key, mat);
+      disposableTextures.push(tex);
+      disposableMats.push(mat);
+    }
+    return mat;
+  };
+  const roofMatCache = new Map<number, THREE.MeshLambertMaterial>();
+  const roofMaterial = (color: number): THREE.MeshLambertMaterial => {
+    let mat = roofMatCache.get(color);
+    if (!mat) {
+      mat = new THREE.MeshLambertMaterial({ color });
+      roofMatCache.set(color, mat);
+      disposableMats.push(mat);
+    }
+    return mat;
+  };
+
   // Skip generic OSM boxes directly covered by our detailed Hero Opposite Row on north side of Main Gate
   const HERO_SKIP_IDS = new Set([
     'way/581591252',
@@ -724,51 +765,59 @@ export function buildOsmOpenWorld(scene: THREE.Scene): OsmWorldInstance {
         minimapBuildings.push(outerXZ);
         const area = ringAreaAbs(outerXZ);
         const hSeed = hashId(id);
-        const insideCampus = cx > -220 && cx < 360 && cz > 5 && cz < 320;
-        const isMonumentCircle = id === 'way/581587760';
+        const insideCampus = cx > -260 && cx < 430 && cz > 5 && cz < 360;
+        const named = CAMPUS_BUILDINGS[id];
 
-        // Realistic height estimation from footprint area & campus vs bazaar context
-        let height = 4.2 + (hSeed % 3) * 3.1;
-        if (isMonumentCircle) {
-          height = 5.4;
+        // Named campus buildings use their real floor counts; the rest get a
+        // plausible floor count from footprint size and context.
+        let info: CampusBuildingInfo;
+        if (named) {
+          info = named;
         } else if (insideCampus) {
-          height =
-            area > 950
-              ? 16.5
-              : area > 420
-                ? 13.0
-                : area > 140
-                  ? 8.8
-                  : 4.6;
-        } else if (area > 350) {
-          height = 11.5;
-        } else if (area < 55) {
-          height = 3.8;
+          const floors = area > 950 ? 6 : area > 420 ? 5 : area > 140 ? 3 : 2;
+          info = {
+            nameBn: 'যবিপ্রবি ভবন',
+            nameEn: 'JUST Building',
+            kind: area > 420 ? 'academic' : 'generic',
+            floors,
+            height: floors * 3.2 + 0.8,
+            front: 'north',
+            landmark: false,
+          };
+        } else {
+          const floors =
+            area > 350 ? 4 : area < 55 ? 1 : 2 + (hSeed % 2);
+          info = {
+            nameBn: props.name || 'ভবন / দোকান',
+            nameEn: props.name || 'Building',
+            kind: 'generic',
+            floors,
+            height: floors * 3.1 + 0.6,
+            front: 'north',
+            landmark: false,
+          };
         }
+        const height = info.height;
+        const labelName = named ? named.nameBn : info.nameBn;
 
-        const labelName = isMonumentCircle
-          ? 'অদম্য একাত্তর / শহীদ মিনার চত্বর'
-          : id === 'relation/8223331'
-            ? 'একাডেমিক ভবন (স্যার জগদীশ চন্দ্র বসু)'
-            : id === 'relation/8223332'
-              ? 'প্রশাসনিক ভবন ও লাইব্রেরি'
-              : insideCampus && area > 950
-                ? 'যবিপ্রবি একাডেমিক / হল ভবন'
-                : props.name || (insideCampus ? 'যবিপ্রবি ভবন' : 'ভবন / দোকান');
-
-        if (
-          id === 'relation/8223331' ||
-          id === 'relation/8223332' ||
-          isMonumentCircle ||
-          id === 'way/581587750'
-        ) {
-          pois.push({ name: labelName, x: cx, z: cz, kind: 'building' });
-          addLandmarkBillboard(worldGroup, labelName, cx, height + 3.8, cz);
+        if (named && named.landmark) {
+          pois.push({ name: labelName, x: cx, z: cz, kind: named.kind });
+          addLandmarkBillboard(worldGroup, labelName, cx, height + 4.2, cz);
         }
 
         colliders.push(makeCollider(id, labelName, outerXZ, height, false));
 
-        if (HERO_SKIP_IDS.has(id)) {
+        if (HERO_SKIP_IDS.has(id) || DUPLICATE_FOOTPRINT_IDS.has(id)) {
+          continue;
+        }
+
+        // The Shaheed Minar is open pillars on a plinth, not a solid block.
+        if (info.kind === 'monument') {
+          addShaheedMinar(worldGroup, cx, cz, {
+            geos: disposableGeos,
+            mats: disposableMats,
+            texs: disposableTextures,
+          });
           continue;
         }
 
@@ -788,26 +837,52 @@ export function buildOsmOpenWorld(scene: THREE.Scene): OsmWorldInstance {
           shape.holes.push(holePath);
         }
 
-        const wallMat = isMonumentCircle
-          ? campusAccentWallMat
-          : insideCampus
-            ? hSeed % 3 === 0
-              ? campusAccentWallMat
-              : campusWallMat
+        // Side-wall UVs: u tiles one 3.6 m structural bay along the wall,
+        // v spans the full height so every floor in the facade texture
+        // lands on its real floor. Shape space is (x, -z, depth=height).
+        const uvGenerator: THREE.UVGenerator = {
+          generateTopUV: (_geo, vertices, a, b, c) =>
+            [a, b, c].map(
+              (i) => new THREE.Vector2(vertices[i * 3] / 14, vertices[i * 3 + 1] / 14)
+            ),
+          generateSideWallUV: (_geo, vertices, a, b, c, d) =>
+            [a, b, c, d].map(
+              (i) =>
+                new THREE.Vector2(
+                  (vertices[i * 3] - vertices[i * 3 + 1]) / 3.6,
+                  vertices[i * 3 + 2] / height
+                )
+            ),
+        };
+
+        const wallMat =
+          insideCampus || named
+            ? facadeMaterial(info)
             : area < 55
               ? shopWallMat
               : bldgWallMats[hSeed % bldgWallMats.length];
-
         const extGeo = new THREE.ExtrudeGeometry(shape, {
           depth: height,
           bevelEnabled: false,
           steps: 1,
+          UVGenerator: uvGenerator,
         });
-        const bMesh = new THREE.Mesh(extGeo, [bldgRoofMat, wallMat]);
+        const bMesh = new THREE.Mesh(extGeo, [
+          roofMaterial(campusRoofColor(info.kind)),
+          wallMat,
+        ]);
         bMesh.rotation.x = -Math.PI / 2;
         bMesh.position.y = 0;
         worldGroup.add(bMesh);
         disposableGeos.push(extGeo);
+
+        if (insideCampus || named) {
+          addCampusBuildingDetails(worldGroup, outerXZ, info, {
+            geos: disposableGeos,
+            mats: disposableMats,
+            texs: disposableTextures,
+          });
+        }
       }
     }
   }
@@ -844,6 +919,14 @@ export function buildOsmOpenWorld(scene: THREE.Scene): OsmWorldInstance {
   addHeroCollider(0, 22, 10, 4.0, 13.5, 'জাস্ট মিনি সুপার শপ / ফুড ভিলেজ');
   addHeroCollider(-24, 22, 14, 4.0, 12.5, 'খন্দকার আরাফাত ফটোস্ট্যাট ভবন');
   addHeroCollider(-48, 22, 11, 4.0, 10.5, 'জান্নাতী ফটোকপি / রুহুল স্টোর');
+
+  // Adamya 71 sculpture in front (north) of the Administrative Building.
+  addAdamya71(worldGroup, 78, 182, {
+    geos: disposableGeos,
+    mats: disposableMats,
+    texs: disposableTextures,
+  });
+  pois.push({ name: 'অদম্য একাত্তর', x: 78, z: 182, kind: 'monument' });
 
   // Ambient roadside trees along Chowgachha Road outside campus/bazaar
   const treeVariants = ['krishnochura', 'raintree', 'palm'] as const;
