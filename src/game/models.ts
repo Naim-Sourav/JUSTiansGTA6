@@ -119,6 +119,7 @@ import {
   type CampusBuildingKind,
 } from './campusBuildings';
 import { tagDamagePart } from './damage';
+import { buildRoadsideAmbottola } from './roadside';
 import type { DoorSpec, SubHull } from './types';
 
 export function updateVehicleDoors(mesh: THREE.Group, targetOpen: number, dt: number): number {
@@ -6771,6 +6772,7 @@ export function buildJustUniversityGate(
   if (frontageAndOppositeOnly) {
     // Only keep hero opposite Shadhinota Shorok row; full campus & roads come from OSM GeoJSON
     buildShadhinotaOppositeRow(grp);
+    buildRoadsideAmbottola(grp);
     convertBuildingBasicMatsToLit(grp, false, new Set([eastWireMat]));
     mergeStaticGroup(grp, (m) => m.material === _shopLightPoolMat);
     scene.add(grp);
@@ -7160,6 +7162,8 @@ export function buildJustUniversityGate(
 
   // Opposite side of Shadhinota Shorok (authentic buildings, shops, drains & green highway sign)
   buildShadhinotaOppositeRow(grp);
+  // Surveyed roadside strip outside campus: gate -> Ambottola (আম্বটতলা)
+  buildRoadsideAmbottola(grp);
 
   convertBuildingBasicMatsToLit(grp, false, new Set([eastWireMat]));
   mergeStaticGroup(grp, (m) => m.material === _shopLightPoolMat);

@@ -27,6 +27,7 @@ import {
   DUPLICATE_FOOTPRINT_IDS,
   type CampusBuildingInfo,
 } from './campusBuildings';
+import { ROADSIDE_POIS, roadsidePoiOsmXZ } from './roadside';
 
 export const GATE_LON = 89.1244975;
 export const GATE_LAT = 23.234773;
@@ -961,6 +962,18 @@ export function buildOsmOpenWorld(scene: THREE.Scene): OsmWorldInstance {
   );
   disposableTextures.push(bazaarSignTex);
   addLandmarkBillboard(worldGroup, 'আম্বটতলা বাজার মোড়', 621, 9.5, 138, '#065f46', '#fde047');
+
+  // Surveyed roadside places outside campus, gate -> Ambottola (Google Maps
+  // survey 2026-12-22). OSM footprints here are unnamed, so named POIs are
+  // placed by chainage/side along Shadhinota Shorok; major ones get
+  // billboards, all of them feed minimap/zone names.
+  for (const poi of ROADSIDE_POIS) {
+    const [px, pz] = roadsidePoiOsmXZ(poi);
+    pois.push({ name: poi.name, x: px, z: pz, kind: poi.kind });
+    if (poi.billboard) {
+      addLandmarkBillboard(worldGroup, poi.name, px, 10.5, pz, '#0f2a1d', '#fef08a');
+    }
+  }
 
   // -------------------------------------------------------------------------
   // 4. BUILD CONNECTED ROAD GRAPH FOR OPEN-WORLD AI TRAFFIC
